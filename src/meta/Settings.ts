@@ -7,6 +7,7 @@ export interface Settings {
   fixedMoveStick: boolean;
   fixedAimStick: boolean;
   layout: ControlLayout;
+  sound: boolean;
 }
 
 /** 保存がない・壊れている項目は、項目ごとに初期値へ戻す */
@@ -24,7 +25,7 @@ export function loadSettings(): Settings {
     const { side, bottom } = record(saved[id]);
     if (Number.isFinite(side) && Number.isFinite(bottom)) layout[id] = { side: side as number, bottom: bottom as number };
   }
-  return { fixedMoveStick: d.fixedMoveStick === true, fixedAimStick: d.fixedAimStick === true, layout };
+  return { fixedMoveStick: d.fixedMoveStick === true, fixedAimStick: d.fixedAimStick === true, layout, sound: d.sound !== false };
 }
 
 export function saveSettings(settings: Settings): void {

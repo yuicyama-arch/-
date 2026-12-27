@@ -11,8 +11,10 @@ export interface SaveData extends Stash {
   version: number;
   /** 最後に選んだ武器 */
   equipped: WeaponId;
-  /** 通算のラン回数 */
+  /** 通算のラン回数。チュートリアルは数えない */
   runs: number;
+  /** チュートリアルを終えた(または飛ばした) */
+  tutorialDone: boolean;
 }
 
 /** 端末に保存できない時に、アプリを開いている間だけ進み具合を保つための控え */
@@ -35,7 +37,10 @@ export function loadSave(): SaveData {
   for (const id of WEAPON_IDS) weapons[id] = Math.min(MAX_LEVEL, count(levels[id]));
   weapons[DEFAULT_WEAPON] = Math.max(1, weapons[DEFAULT_WEAPON]);
   const equipped = WEAPON_IDS.find((id) => id === d.equipped && weapons[id] > 0) ?? DEFAULT_WEAPON;
-  return { version: VERSION, scrap: count(d.scrap), blueprint: count(d.blueprint), weapons, equipped, runs: count(d.runs) };
+  const runs = count(d.runs);
+  // チュートリアルができる前から遊んでいる人には出さない
+  const tutorialDone = d.tutorialDone === true || runs > 0;
+  return { version: VERSION, scrap: count(d.scrap), blueprint: count(d.blueprint), weapons, equipped, runs, tutorialDone };
 }
 
 /**
@@ -45,11 +50,20 @@ export function loadSave(): SaveData {
 export function commitRun(secured: LootBag | null): SaveData {
   const save = loadSave();
   save.runs++;
-  if (secured) {
-    save.scrap += secured.scrap;
-    save.blueprint += secured.blueprint;
-  }
-  return store(save);
+  return store(deposit(save, secured));
+}
+
+/** チュートリアルの結果を反映する。倒れた時は done に false を渡し、次もチュートリアルから始める */
+export function commitTutorial(secured: LootBag | null, done: boolean): SaveData {
+  const save = loadSave();
+  save.tutorialDone ||= done;
+  return store(deposit(save, secured));
+}
+
+function deposit(save: SaveData, loot: LootBag | null): SaveData {
+  save.scrap += loot?.scrap ?? 0;
+  save.blueprint += loot?.blueprint ?? 0;
+  return save;
 }
 
 /** 武器を解放・強化して保存する。できなければ null。解放した武器はそのまま装備する */

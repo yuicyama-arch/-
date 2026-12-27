@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { playSfx } from '../audio/sfx';
-import { META, WEAPONS, type WeaponDef, type WeaponId } from '../config/balance';
+import { DIFFICULTY, META, WEAPONS, type WeaponDef, type WeaponId } from '../config/balance';
+import { difficultyIndex } from '../logic/RaidSetup';
 import { MAX_LEVEL, WEAPON_IDS, nextStep, weaponAt } from '../logic/Upgrades';
 import { advanceWeapon, equipWeapon, loadSave, type SaveData } from '../meta/Save';
 import { safeArea } from '../ui/safeArea';
@@ -8,6 +9,15 @@ import { GUN_TEX, TEX } from '../world/Textures';
 
 export interface RaidStartData {
   weapon: WeaponId;
+  tutorial?: boolean;
+}
+
+/** 出撃する。チュートリアルがまだなら、先にそちらを始める */
+export function deploy(scene: Phaser.Scene, tutorial = false): void {
+  const save = loadSave();
+  const data: RaidStartData = { weapon: save.equipped, tutorial: tutorial || !save.tutorialDone };
+  playSfx(scene, 'deploy');
+  scene.scene.start('Raid', data);
 }
 
 const GAP = 10;
@@ -77,13 +87,16 @@ export class LoadoutScene extends Phaser.Scene {
     WEAPON_IDS.forEach((id, i) => this.card(save, id, rowLeft + i * (cardW + GAP) + cardW / 2, cardW, cardH, id === changed));
 
     const by = height - FOOTER / 2;
-    this.button(width / 2, by, 240, 50, 0xf2b532, () => {
-      const data: RaidStartData = { weapon: save.equipped };
-      this.scene.start('Raid', data);
-    });
+    this.button(width / 2, by, 240, 50, 0xf2b532, () => deploy(this));
     this.text(width / 2, by, '出撃', 24, '#0b0d10', true);
-    this.button(rowLeft + 50, by, 100, 44, 0x2a2f36, () => this.scene.start('Menu'));
+    this.button(rowLeft + 50, by, 100, 44, 0x2a2f36, () => {
+      playSfx(this, 'tap');
+      this.scene.start('Menu');
+    });
     this.text(rowLeft + 50, by, 'メニュー', 15, '#e6edf3', true);
+
+    const danger = difficultyIndex(save.runs) + 1;
+    this.text(rowLeft + rowW, by, `危険度 ${danger}/${DIFFICULTY.length}`, 15, danger >= DIFFICULTY.length ? '#ff6a55' : '#e6edf3', true).setOrigin(1, 0.5);
   }
 
   /** 持っている数を、右端を x に揃えて表示する */
@@ -105,7 +118,10 @@ export class LoadoutScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     frame.on(Phaser.Input.Events.POINTER_DOWN, () => {
       if (locked) playSfx(this, 'empty');
-      else if (!on) this.render(equipWeapon(id));
+      else if (!on) {
+        playSfx(this, 'tap');
+        this.render(equipWeapon(id));
+      }
     });
 
     const x0 = x - cw / 2 + 12;

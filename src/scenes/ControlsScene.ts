@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { playSfx } from '../audio/sfx';
 import { CONTROLS } from '../config/balance';
 import { controlPosition, controlRadius, defaultLayout, overlaps, placeControl, type ControlId } from '../input/ControlLayout';
 import { loadSettings, saveSettings, type Settings } from '../meta/Settings';
@@ -88,6 +89,7 @@ export class ControlsScene extends Phaser.Scene {
       state.setText(on ? 'ON' : 'OFF').setColor(on ? '#f2b532' : '#9aa4b2');
     });
     bg.on(Phaser.Input.Events.POINTER_DOWN, () => {
+      playSfx(this, 'tap');
       this.settings[key] = !this.settings[key];
       this.changed();
     });
@@ -103,7 +105,13 @@ export class ControlsScene extends Phaser.Scene {
   }
 
   private button(x: number, y: number, w: number, text: string, fill: number, color: string, onTap: () => void): void {
-    this.add.rectangle(x, y, w, 38, fill).setInteractive({ useHandCursor: true }).on(Phaser.Input.Events.POINTER_DOWN, onTap);
+    this.add
+      .rectangle(x, y, w, 38, fill)
+      .setInteractive({ useHandCursor: true })
+      .on(Phaser.Input.Events.POINTER_DOWN, () => {
+        playSfx(this, 'tap');
+        onTap();
+      });
     this.text(x, y, text, 15, color);
   }
 

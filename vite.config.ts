@@ -7,6 +7,11 @@ export default defineConfig({
   build: {
     target: 'es2020',
     assetsInlineLimit: 0,
+    // 容量の大半を占める Phaser を分け、更新のたびに読み込み直さずに済むようにする
+    chunkSizeWarningLimit: 1400,
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'phaser', test: /node_modules[\\/]phaser/ }] } },
+    },
   },
   server: {
     port: 5173,

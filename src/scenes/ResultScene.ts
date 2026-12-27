@@ -1,11 +1,10 @@
 import Phaser from 'phaser';
 import { playSfx } from '../audio/sfx';
-import type { WeaponId } from '../config/balance';
 import type { LootBag, Outcome } from '../logic/RaidState';
 import { WEAPON_IDS, nextStep } from '../logic/Upgrades';
 import { loadSave } from '../meta/Save';
 import { TEX } from '../world/Textures';
-import type { RaidStartData } from './LoadoutScene';
+import { deploy } from './LoadoutScene';
 
 export interface ResultData {
   outcome: Outcome;
@@ -15,7 +14,9 @@ export interface ResultData {
   loot: LootBag;
   /** 反映後の倉庫 */
   stash: LootBag;
-  weapon: WeaponId;
+  tutorial: boolean;
+  /** このランで難易度が上がった */
+  harder: boolean;
 }
 
 const TITLES: Record<Outcome, { text: string; color: string }> = {
@@ -43,7 +44,7 @@ export class ResultScene extends Phaser.Scene {
     const cx = width / 2;
     this.cameras.main.setBackgroundColor('#0b0d10');
     const secured = data.outcome === 'extracted';
-    const title = TITLES[data.outcome];
+    const title = data.tutorial && data.outcome === 'exit' ? { text: '練習終了', color: '#e6edf3' } : TITLES[data.outcome];
 
     this.label(cx, height * 0.13, title.text, 34, title.color, true);
     this.label(cx, height * 0.25, secured ? '物資を倉庫に入れた' : '拾った物資は没収(武器と倉庫はそのまま)', 14, '#9aa4b2');
@@ -56,18 +57,22 @@ export class ResultScene extends Phaser.Scene {
     this.label(cx, height * 0.55, `撃破 ${data.kills}    タイム ${time}`, 17, '#e6edf3');
     this.label(cx, height * 0.64, `倉庫  スクラップ ${data.stash.scrap}   設計図のかけら ${data.stash.blueprint}`, 13, '#9aa4b2');
 
-    this.button(cx - 125, height * 0.83, 220, 'もう一度出撃', 0xf2b532, '#0b0d10', () => {
-      const start: RaidStartData = { weapon: data.weapon };
-      this.scene.start('Raid', start);
-    });
+    if (data.harder) this.label(cx, height * 0.71, '危険度が上がった。敵が増える', 14, '#ffb04a', true);
+
+    this.button(cx - 125, height * 0.83, 220, data.tutorial && loadSave().tutorialDone ? '本番に出撃' : 'もう一度出撃', 0xf2b532, '#0b0d10', () => deploy(this));
     // 解放・強化できる武器があれば、色と文字で知らせる
     const save = loadSave();
     const kinds = WEAPON_IDS.map((id) => nextStep(save, id)).filter((n) => n?.affordable).map((n) => n?.kind);
     const canUnlock = kinds.includes('unlock');
     const label = canUnlock ? '解放できる!' : kinds.length > 0 ? '強化できる!' : '武器・倉庫';
     const fill = canUnlock ? 0x2c5f94 : kinds.length > 0 ? 0x2f7d4f : 0x2a2f36;
-    this.button(cx + 58, height * 0.83, 122, label, fill, '#ffffff', () => this.scene.start('Loadout'));
-    this.button(cx + 187, height * 0.83, 112, 'メニュー', 0x2a2f36, '#e6edf3', () => this.scene.start('Menu'));
+    this.button(cx + 58, height * 0.83, 122, label, fill, '#ffffff', () => this.go('Loadout'));
+    this.button(cx + 187, height * 0.83, 112, 'メニュー', 0x2a2f36, '#e6edf3', () => this.go('Menu'));
+  }
+
+  private go(scene: string): void {
+    playSfx(this, 'tap');
+    this.scene.start(scene);
   }
 
   private label(x: number, y: number, text: string, size: number, color: string, bold = false): Phaser.GameObjects.Text {

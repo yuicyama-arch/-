@@ -10,7 +10,16 @@ export interface RawMap {
   legend: Record<string, TileKind>;
   /** 敵を置く候補地 */
   enemySpots: Record<SpotArea, TilePos[]>;
+  tutorial: TutorialSpots;
   rows: string[];
+}
+
+/** チュートリアルで使う場所 */
+export interface TutorialSpots {
+  spawn: TilePos;
+  crate: TilePos;
+  enemy: TilePos;
+  extract: TilePos;
 }
 
 export interface TilePos {
@@ -44,6 +53,7 @@ export class MapData {
   readonly crateSpots: TilePos[] = [];
   readonly milcrateSpots: TilePos[] = [];
   readonly enemySpots: Record<SpotArea, readonly TilePos[]>;
+  readonly tutorial: TutorialSpots;
   readonly bushes: TilePos[] = [];
 
   constructor(raw: RawMap) {
@@ -52,6 +62,7 @@ export class MapData {
     this.widthPx = this.width * this.tileSize;
     this.heightPx = this.height * this.tileSize;
     this.enemySpots = raw.enemySpots;
+    this.tutorial = raw.tutorial;
 
     this.tiles = raw.rows.map((row, ty) => {
       if (row.length !== raw.width) {

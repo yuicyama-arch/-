@@ -1,6 +1,22 @@
 import Phaser from 'phaser';
 import { createLoop, playSfx, SHOT_SFX } from '../audio/sfx';
-import { BULLET, CAMERA, CONTROLS, EXTRACT, FEEL, GRUNT, MARKSMAN, PLAYER, RAID, RUSHER, SOUND, WORLD } from '../config/balance';
+import {
+  BULLET,
+  CAMERA,
+  CONTROLS,
+  DIFFICULTY,
+  EXTRACT,
+  FEEL,
+  GRUNT,
+  MARKSMAN,
+  PLAYER,
+  RAID,
+  RUSHER,
+  SOUND,
+  TUTORIAL,
+  WORLD,
+  type EnemyKind,
+} from '../config/balance';
 import mapJson from '../data/map01.json';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
@@ -10,11 +26,12 @@ import { BulletSystem, type Bullet } from '../logic/Bullets';
 import type { PlayerView } from '../logic/EnemyBrain';
 import { rollLoot, type LootDrop } from '../logic/Loot';
 import { NavGrid } from '../logic/NavGrid';
-import { rollSetup, type RaidSetup } from '../logic/RaidSetup';
+import { difficultyIndex, rollSetup, tutorialSetup, type RaidSetup } from '../logic/RaidSetup';
 import { RaidState, type Outcome } from '../logic/RaidState';
 import { TapFire } from '../logic/TapFire';
+import { Tutorial, type TutorialFacts, type TutorialStep } from '../logic/Tutorial';
 import { weaponAt } from '../logic/Upgrades';
-import { commitRun, loadSave } from '../meta/Save';
+import { commitRun, commitTutorial, loadSave } from '../meta/Save';
 import { drawArc, Hud } from '../ui/Hud';
 import { LootField, type Crate } from '../world/LootField';
 import { MapData, type RawMap } from '../world/MapData';
@@ -30,6 +47,14 @@ const EXIT_CONFIRM_MS = 2000;
 const WAVE_SQUAD = -1;
 /** 前回の開始位置を覚えておくキー */
 const LAST_SPAWN = 'lastSpawn';
+
+const GUIDE: Record<TutorialStep, string> = {
+  move: '左側を押さえて動かすと、移動できる',
+  crate: '矢印の木箱に近づくと、自動で開く',
+  fight: '右側を押さえて動かすと、狙って撃つ\n軽くタップすると、近くの敵を自動で狙う',
+  reload: 'リロードボタンで、弾を込める',
+  extract: '緑の脱出ゾーンへ。3秒とどまれば脱出成功',
+};
 
 /** 1フレームの間に、1体の敵へ当たった弾の合計 */
 interface Hit {
@@ -72,6 +97,11 @@ export class RaidScene extends Phaser.Scene {
   private volley = 0;
   private readonly hits = new Map<Enemy, Hit>();
   private hitStopMs = 0;
+  /** 脱出を始めた時に湧く増援 */
+  private wave: readonly EnemyKind[] = [];
+  /** チュートリアル中だけある */
+  private tutorial: Tutorial | null = null;
+  private readonly facts: TutorialFacts = { movedPx: 0, cratesOpened: 0, kills: 0, reloaded: false };
   /** 結果を倉庫に反映済み */
   private committed = false;
 
@@ -96,10 +126,17 @@ export class RaidScene extends Phaser.Scene {
     const walls = this.buildWalls();
 
     this.physics.world.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
-    const setup = rollSetup(this.map, this.registry.get(LAST_SPAWN) ?? null, Math.random);
+    const save = loadSave();
+    const difficulty = DIFFICULTY[difficultyIndex(save.runs)];
+    this.tutorial = data.tutorial ? new Tutorial() : null;
+    Object.assign(this.facts, { movedPx: 0, cratesOpened: 0, kills: 0, reloaded: false } satisfies TutorialFacts);
+    this.wave = data.tutorial ? TUTORIAL.wave : difficulty.wave;
+    const setup = data.tutorial
+      ? tutorialSetup(this.map)
+      : rollSetup(this.map, difficulty.squads, this.registry.get(LAST_SPAWN) ?? null, Math.random);
     this.registry.set(LAST_SPAWN, setup.spawn);
     const spawn = this.map.tileCenter(setup.spawn);
-    this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, weaponAt(data.weapon, loadSave().weapons[data.weapon]));
+    this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, weaponAt(data.weapon, save.weapons[data.weapon]));
     // 壁ではなく、マップの中央を向いて始める
     this.player.facing = Math.atan2(this.map.heightPx / 2 - spawn.y, this.map.widthPx / 2 - spawn.x);
     this.spawnEnemies(setup.squads);
@@ -136,6 +173,7 @@ export class RaidScene extends Phaser.Scene {
     this.hud = new Hud(this, this.uiLayer, { controls: this.controls, player: this.player, raid: this.raid, map: this.map, zone: this.zone });
 
     this.addExitButton();
+    if (this.tutorial) this.hud.setGuide(GUIDE[this.tutorial.current]);
 
     // キーボードでの確認用
     this.input.keyboard?.on('keydown-R', () => this.player.weapon.requestReload());
@@ -239,7 +277,7 @@ export class RaidScene extends Phaser.Scene {
         return;
       }
       confirming = true;
-      btn.setText('もう一度押すと撤退(物資は没収)').setColor('#ff6a55');
+      btn.setText(this.tutorial ? 'もう一度押すと練習を終える' : 'もう一度押すと撤退(物資は没収)').setColor('#ff6a55');
       this.time.delayedCall(EXIT_CONFIRM_MS, () => {
         confirming = false;
         btn.setText('✕').setColor('#9aa4b2');
@@ -259,14 +297,19 @@ export class RaidScene extends Phaser.Scene {
     raid.end(outcome);
     this.heartbeat?.stop();
     this.player.body.stop();
-    const stash = commitRun(outcome === 'extracted' ? raid.loot : null);
+    const extracted = outcome === 'extracted';
+    const before = loadSave();
+    if (this.tutorial && extracted && !before.tutorialDone) raid.loot.scrap += TUTORIAL.reward;
+    const secured = extracted ? raid.loot : null;
+    const stash = this.tutorial ? commitTutorial(secured, extracted || outcome === 'exit') : commitRun(secured);
     const data: ResultData = {
       outcome,
       elapsedMs: raid.elapsedMs,
       kills: raid.kills,
       loot: { ...raid.loot },
       stash: { scrap: stash.scrap, blueprint: stash.blueprint },
-      weapon: this.player.weapon.def.id,
+      tutorial: this.tutorial !== null,
+      harder: difficultyIndex(stash.runs) > difficultyIndex(before.runs),
     };
     this.time.delayedCall(delayMs, () => this.scene.start('Result', data));
   }
@@ -274,7 +317,7 @@ export class RaidScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     // 入力は時間停止中も読み続ける(指の動きを取りこぼさない)
     this.controls.update();
-    this.hud.update(time);
+    this.hud.update();
     const c = this.controls.state;
     if (c.aimTap && this.player.alive && !this.raid.outcome) {
       const { def } = this.player.weapon;
@@ -301,6 +344,7 @@ export class RaidScene extends Phaser.Scene {
       this.updateCameraLead(c);
       this.loot.step(dt, this.player.x, this.player.y);
       this.stepRaid(dt);
+      this.stepTutorial(dt, c);
     }
     this.stepEnemies(dt);
     this.bullets.step(dt, this.targets);
@@ -398,7 +442,7 @@ export class RaidScene extends Phaser.Scene {
     this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
     playSfx(this, 'alarm', { detune: 200 });
     this.waveSpots().forEach((p, i) => {
-      const g = new Enemy(this, this.worldLayer, EXTRACT.wave[i], p.x, p.y, WAVE_SQUAD, this.map, this.nav);
+      const g = new Enemy(this, this.worldLayer, this.wave[i], p.x, p.y, WAVE_SQUAD, this.map, this.nav);
       this.enemies.push(g);
       this.targets.push(g);
       this.enemyGroup.add(g);
@@ -425,7 +469,7 @@ export class RaidScene extends Phaser.Scene {
 
     const picked: { x: number; y: number }[] = [];
     for (const s of spots) {
-      if (picked.length === EXTRACT.wave.length) break;
+      if (picked.length === this.wave.length) break;
       const spaced = picked.every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing);
       // 経路探索は重いので、実際に使う候補だけ調べる
       if (spaced && this.nav.findPath(s, this.player).length > 0) picked.push(s);
@@ -433,12 +477,42 @@ export class RaidScene extends Phaser.Scene {
     return picked;
   }
 
+  private stepTutorial(dt: number, c: ControlState): void {
+    const { tutorial, facts, player } = this;
+    if (!tutorial || this.raid.outcome) return;
+    const { weapon } = player;
+    facts.movedPx += (PLAYER.speed * c.moveMag * dt) / 1000;
+    facts.kills = this.raid.kills;
+    facts.reloaded = weapon.reloading || weapon.ammo === weapon.def.magazine;
+    if (!tutorial.step(facts)) return;
+    this.hud.setGuide(GUIDE[tutorial.current]);
+    playSfx(this, 'extractTick', { detune: 500 });
+  }
+
+  /** チュートリアルで次に向かう場所 */
+  private guideTarget(): { x: number; y: number } | null {
+    switch (this.tutorial?.current) {
+      case 'crate':
+        return this.loot.crates[0] ?? null;
+      case 'fight':
+        return this.enemies[0] ?? null;
+      case 'extract':
+        return this.zone;
+      default:
+        return null;
+    }
+  }
+
   private onCrateOpen(crate: Crate): void {
+    this.facts.cratesOpened++;
     playSfx(this, 'crateOpen');
     this.loot.scatter(crate.x, crate.y, rollLoot(crate.kind, this.player.weapon.def.magazine, Math.random));
   }
 
   private onCollect(drop: LootDrop, x: number, y: number): void {
+    // 珍しい設計図は高く大きく鳴らし、音だけで分かるようにする
+    if (drop.kind === 'blueprint') playSfx(this, 'pickup', { detune: 900, gain: 1.8 });
+    else playSfx(this, 'pickup');
     const { loot } = this.raid;
     switch (drop.kind) {
       case 'scrap':
@@ -456,7 +530,6 @@ export class RaidScene extends Phaser.Scene {
         this.fx.collected(x, y, `弾 +${drop.amount}`, '#f4e3b8');
         break;
     }
-    playSfx(this, 'pickup');
   }
 
   private stepWeapon(dt: number, c: ControlState): void {
@@ -629,7 +702,7 @@ export class RaidScene extends Phaser.Scene {
   private hurtPlayer(damage: number, x: number, y: number, dx: number, dy: number): void {
     // 脱出が決まった後の攻撃や、同じフレームの追い打ちでは倒れない
     if (this.raid.outcome || !this.player.alive) return;
-    this.player.takeDamage(damage);
+    this.player.takeDamage(this.tutorial ? damage * TUTORIAL.damageTaken : damage);
     this.fx.playerHit(x, y, dx, dy);
     this.hud.flashHurt();
     playSfx(this, 'hurt');
@@ -722,6 +795,16 @@ export class RaidScene extends Phaser.Scene {
   }
 
   /** 傷ついた敵の体力と、箱・リロードの進み具合 */
+  /** 自機のそばに、行き先を指す矢印を描く */
+  private drawArrow(g: Phaser.GameObjects.Graphics, angle: number): void {
+    const { x, y } = this.player;
+    const at = (r: number, turn: number) => ({ x: x + Math.cos(angle + turn) * r, y: y + Math.sin(angle + turn) * r });
+    const r = TUTORIAL.arrowOffset + 5 * Math.sin(this.time.now / 130);
+    const [tip, a, b] = [at(r + 26, 0), at(r, 0.19), at(r, -0.19)];
+    g.lineStyle(4, 0x14171c, 0.9).strokeTriangle(tip.x, tip.y, a.x, a.y, b.x, b.y);
+    g.fillStyle(0xffe066).fillTriangle(tip.x, tip.y, a.x, a.y, b.x, b.y);
+  }
+
   private drawBars(): void {
     const g = this.bars;
     g.clear();
@@ -736,6 +819,8 @@ export class RaidScene extends Phaser.Scene {
       if (c.progress > 0) drawArc(g, c.x, c.y, 32, c.progress, 0xf2d15a, 5);
     }
     const { weapon, alive, x, y } = this.player;
+    const goal = alive && !this.raid.outcome ? this.guideTarget() : null;
+    if (goal && Math.hypot(goal.x - x, goal.y - y) > TUTORIAL.arrowHideWithin) this.drawArrow(g, Math.atan2(goal.y - y, goal.x - x));
     if (alive && weapon.charging) {
       g.lineStyle(4, 0x000000, 0.45).strokeCircle(x, y, 24);
       drawArc(g, x, y, 24, weapon.chargeProgress, 0x7ab8ff, 4);

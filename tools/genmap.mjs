@@ -89,7 +89,7 @@ mark('P', [[2, 37], [2, 2], [37, 2], [2, 20], [37, 18], [20, 37]]);
 
 // 敵の候補地。狙撃役は見通しのよい場所
 const spots = (list) => list.map(([tx, ty]) => {
-  if (g[ty][tx] === '#') throw new Error(`enemy spot ${tx},${ty} is inside a wall`);
+  if (g[ty][tx] === '#') throw new Error(`spot ${tx},${ty} is inside a wall`);
   return { tx, ty };
 });
 const enemySpots = {
@@ -97,6 +97,10 @@ const enemySpots = {
   outer: spots([[9, 25], [26, 33], [10, 15], [20, 33], [7, 32], [36, 28], [10, 4], [34, 20], [32, 7], [21, 5], [7, 14], [29, 37]]),
   sniper: spots([[12, 8], [26, 11], [37, 23], [24, 28], [9, 22], [8, 29], [30, 24], [23, 35], [30, 32], [31, 17], [19, 10]]),
 };
+
+// チュートリアルの場所。開始位置から右へ、箱 → 敵 → 脱出ゾーンの順に進む
+const [spawn, crate, enemy, extract] = spots([[20, 37], [23, 37], [30, 31], [37, 35]]);
+const tutorial = { spawn, crate, enemy, extract };
 
 const rows = g.map((r) => r.join(''));
 const out = {
@@ -114,6 +118,7 @@ const out = {
     P: 'spawn',
   },
   enemySpots,
+  tutorial,
   rows,
 };
 process.stdout.write(JSON.stringify(out, null, 2) + '\n');
