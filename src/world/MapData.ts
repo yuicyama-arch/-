@@ -1,4 +1,4 @@
-import { WORLD, type EnemyKind } from '../config/balance';
+import { WORLD, type SpotArea } from '../config/balance';
 
 export type TileKind = 'wall' | 'floor' | 'bush' | 'crate' | 'milcrate' | 'extract' | 'spawn';
 
@@ -8,18 +8,14 @@ export interface RawMap {
   width: number;
   height: number;
   legend: Record<string, TileKind>;
-  squads: SquadDef[];
+  /** 敵を置く候補地 */
+  enemySpots: Record<SpotArea, TilePos[]>;
   rows: string[];
 }
 
 export interface TilePos {
   tx: number;
   ty: number;
-}
-
-/** 敵小隊の配置(タイル座標) */
-export interface SquadDef extends TilePos {
-  members: EnemyKind[];
 }
 
 export interface Rect {
@@ -42,21 +38,21 @@ export class MapData {
 
   /** タイル種別の 2D 配列 [ty][tx] */
   readonly tiles: TileKind[][];
-  readonly spawn: TilePos;
+  /** 以下は候補地。実際に使う場所は RaidSetup がランごとに選ぶ */
+  readonly spawns: TilePos[] = [];
   readonly extracts: TilePos[] = [];
-  readonly crates: TilePos[] = [];
-  readonly milcrates: TilePos[] = [];
+  readonly crateSpots: TilePos[] = [];
+  readonly milcrateSpots: TilePos[] = [];
+  readonly enemySpots: Record<SpotArea, readonly TilePos[]>;
   readonly bushes: TilePos[] = [];
-  readonly squads: readonly SquadDef[];
 
   constructor(raw: RawMap) {
     this.width = raw.width;
     this.height = raw.height;
     this.widthPx = this.width * this.tileSize;
     this.heightPx = this.height * this.tileSize;
-    this.squads = raw.squads;
+    this.enemySpots = raw.enemySpots;
 
-    let spawn: TilePos | null = null;
     this.tiles = raw.rows.map((row, ty) => {
       if (row.length !== raw.width) {
         throw new Error(`map row ${ty} has length ${row.length}, expected ${raw.width}`);
@@ -66,16 +62,16 @@ export class MapData {
         if (!kind) throw new Error(`unknown map char '${ch}' at ${tx},${ty}`);
         switch (kind) {
           case 'spawn':
-            spawn = { tx, ty };
+            this.spawns.push({ tx, ty });
             return 'floor';
           case 'extract':
             this.extracts.push({ tx, ty });
             return 'floor';
           case 'crate':
-            this.crates.push({ tx, ty });
+            this.crateSpots.push({ tx, ty });
             return 'floor';
           case 'milcrate':
-            this.milcrates.push({ tx, ty });
+            this.milcrateSpots.push({ tx, ty });
             return 'floor';
           case 'bush':
             this.bushes.push({ tx, ty });
@@ -85,8 +81,6 @@ export class MapData {
         }
       });
     });
-    if (!spawn) throw new Error('map has no spawn point');
-    this.spawn = spawn;
   }
 
   isWall(tx: number, ty: number): boolean {

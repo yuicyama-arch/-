@@ -78,7 +78,7 @@ export class CombatFx {
     this.killMarkers = new ImageRing(scene, layer, TEX.killMarker, 4, 21);
     this.tracers = scene.add.graphics().setDepth(11);
     layer.add(this.tracers);
-    this.ring = scene.add.circle(0, 0, FEEL.pingRadius).setStrokeStyle(5, 0xffb04a).setDepth(3).setVisible(false);
+    this.ring = scene.add.circle(0, 0, 1).setStrokeStyle(5, 0xffb04a).setFillStyle().setDepth(3).setVisible(false);
     layer.add(this.ring);
 
     for (let i = 0; i < 20; i++) {
@@ -197,11 +197,11 @@ export class CombatFx {
     this.scene.tweens.add({ targets: s, alpha: 0, scale: 1.3, duration: FEEL.slashMs, ease: 'Quad.easeOut', onComplete: () => s.setVisible(false) });
   }
 
-  /** 銃声で居場所が知られた合図 */
-  ping(x: number, y: number): void {
+  /** 銃声が届いた範囲を示す輪 */
+  ping(x: number, y: number, radius: number): void {
     const { ring } = this;
     this.scene.tweens.killTweensOf(ring);
-    ring.setPosition(x, y).setVisible(true).setScale(0.1).setAlpha(0.8);
+    ring.setPosition(x, y).setVisible(true).setRadius(radius).setScale(0.1).setAlpha(0.8);
     this.scene.tweens.add({ targets: ring, scale: 1, alpha: 0, duration: FEEL.pingMs, ease: 'Quad.easeOut', onComplete: () => ring.setVisible(false) });
   }
 

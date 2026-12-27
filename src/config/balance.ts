@@ -205,8 +205,8 @@ export interface WeaponDef {
   spreadRecovery: number;
   /** 装備中の移動速度倍率 */
   moveSpeedMul: number;
-  /** 発砲で全敵に位置が知られる */
-  revealsOnFire: boolean;
+  /** 銃声を聞きつけて敵が集まってくる範囲(px)。0 なら聞かれない */
+  noiseRange: number;
   /** 弾が敵を貫通する(壁では止まる) */
   pierces: boolean;
   /** タップ1回(オートエイム)で撃つ発数 */
@@ -246,7 +246,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadPerShot: 0.9,
     spreadRecovery: 18,
     moveSpeedMul: 1.0,
-    revealsOnFire: false,
+    noiseRange: 0,
     pierces: false,
     tapShots: 4,
     tapLeads: true,
@@ -275,7 +275,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadPerShot: 0.8,
     spreadRecovery: 24,
     moveSpeedMul: 1.1,
-    revealsOnFire: false,
+    noiseRange: 0,
     pierces: false,
     tapShots: 6,
     tapLeads: true,
@@ -304,7 +304,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadPerShot: 0,
     spreadRecovery: 0,
     moveSpeedMul: 1.0,
-    revealsOnFire: false,
+    noiseRange: 0,
     pierces: false,
     tapShots: 1,
     tapLeads: true,
@@ -333,7 +333,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadPerShot: 0,
     spreadRecovery: 0,
     moveSpeedMul: 1.0,
-    revealsOnFire: true,
+    noiseRange: 700,
     pierces: true,
     tapShots: 1,
     tapLeads: false,
@@ -512,6 +512,42 @@ export const MARKSMAN = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// 1ランごとの配置(候補地は src/data/map01.json)
+// ---------------------------------------------------------------------------
+export type SpotArea = 'center' | 'outer' | 'sniper';
+
+/** 敵の編成。中央ほど人数が多く、突進役も混ざる */
+export const SQUADS: readonly { area: SpotArea; members: readonly EnemyKind[] }[] = [
+  { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+  { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
+  { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
+  { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
+  { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
+  { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
+  { area: 'sniper', members: ['marksman'] },
+  { area: 'sniper', members: ['marksman'] },
+  { area: 'sniper', members: ['marksman'] },
+];
+
+export const SETUP = {
+  /** 開始位置と脱出ゾーンの最短距離(px)。近すぎると漁らずに終わる */
+  spawnToExtract: 1400,
+  /** 開始直後に見つからないための、開始位置から敵までの距離(px)。敵の視界より広く取る */
+  squadToSpawn: 750,
+  sniperToSpawn: 850,
+  /** 脱出ゾーンの真上に敵を置かない */
+  enemyToExtract: 350,
+  /** 小隊どうし・狙撃役どうしの間隔(px) */
+  squadGap: 380,
+  sniperGap: 640,
+  /** 箱の数と、箱どうしの間隔(px) */
+  crates: 10,
+  milcrates: 2,
+  crateGap: 250,
+  milcrateGap: 400,
+} as const;
+
+// ---------------------------------------------------------------------------
 // 撃ち味の演出(§5)
 // ---------------------------------------------------------------------------
 export const FEEL = {
@@ -541,8 +577,7 @@ export const FEEL = {
   /** 近接の予告で膨らむ量(1 で2倍)と、振った跡の表示時間 */
   windupSwell: 0.35,
   slashMs: 160,
-  /** 居場所が知られた時に広がる輪の半径(px)と時間 */
-  pingRadius: 420,
+  /** 銃声が届く範囲を示す輪が広がる時間 */
   pingMs: 520,
 
   /** 残り時間の警告で画面の縁が点滅する濃さと、1往復の時間 */
