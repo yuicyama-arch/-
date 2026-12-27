@@ -30,7 +30,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     y: number,
     /** 所属する小隊の番号。発見を伝え合う単位 */
     readonly squad: number,
-    map: MapData,
+    private readonly map: MapData,
     nav: NavGrid,
   ) {
     super(scene, x, y, TEX[kind]);
@@ -80,14 +80,19 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     this.body.stop();
     this.body.enable = false;
     this.setDepth(7).setTint(0x9a6a64);
+    // 壁の中まで飛んでいかないよう、手前で止める
+    const endScale = 0.7;
+    const free = this.map.raycastWall(this.x, this.y, dx, dy, FEEL.corpseDistance + this.def.radius);
+    const room = Math.hypot(free.x - this.x, free.y - this.y) - this.def.radius * endScale;
+    const distance = Math.max(0, Math.min(FEEL.corpseDistance, room));
     this.scene.tweens.add({
       targets: this,
       delay: FEEL.hitStopKillMs,
-      x: this.x + dx * FEEL.corpseDistance,
-      y: this.y + dy * FEEL.corpseDistance,
+      x: this.x + dx * distance,
+      y: this.y + dy * distance,
       angle: this.angle + (Math.random() < 0.5 ? -1 : 1) * FEEL.corpseSpin,
       alpha: 0,
-      scale: 0.7,
+      scale: endScale,
       duration: FEEL.corpseMs,
       ease: 'Cubic.easeOut',
       onComplete: () => this.destroy(),

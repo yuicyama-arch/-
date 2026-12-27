@@ -23,7 +23,7 @@ export const PLAYER = {
   /** 非戦闘この時間で自動回復開始 */
   regenDelayMs: 5000,
   /** 自動回復量(HP/s) */
-  regenPerSec: 10,
+  regenPerSec: 20,
   /** 倒れてからリザルト画面へ移るまでの時間 */
   deathDelayMs: 1100,
 } as const;
@@ -213,10 +213,13 @@ export interface WeaponDef {
   tapShots: number;
   /** オートエイムが敵の移動先を見越して狙う。false なら撃った瞬間の位置を狙う */
   tapLeads: boolean;
-  /** 移動中は、1発ごとにこの時間ためてから撃つ(0 ならためない)。止まっていればためずに撃てる */
+  /**
+   * 移動中に最大威力を出すのに要る、ための時間(0 ならためない)。止まっていればためずに最大威力で撃てる。
+   * 狙って撃つ時は1発ごとに自動でため、オートエイムでは指を置いている間ためて、離すと撃つ
+   */
   chargeMs: number;
-  /** ため切る前に離した時の威力(倍率)。ためるほど 1 に近づく */
-  chargeMinPower: number;
+  /** 移動中に、ため切らずに撃った時の威力(倍率) */
+  quickPower: number;
   /** オートエイムのぶれ(度、±)。角度なので、遠い敵ほど外れやすくなる */
   tapError: number;
   /** 銃口までの距離(px、自機の中心から)。見た目の銃の長さと弾道の描き始め */
@@ -253,7 +256,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapLeads: true,
     tapError: 4,
     chargeMs: 0,
-    chargeMinPower: 1,
+    quickPower: 1,
     barrel: 24,
     kick: 4,
     shake: { px: 1.4, ms: 60 },
@@ -283,7 +286,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapLeads: true,
     tapError: 5,
     chargeMs: 0,
-    chargeMinPower: 1,
+    quickPower: 1,
     barrel: 20,
     kick: 3,
     shake: { px: 1.1, ms: 50 },
@@ -313,7 +316,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapLeads: true,
     tapError: 3,
     chargeMs: 0,
-    chargeMinPower: 1,
+    quickPower: 1,
     barrel: 25,
     kick: 9,
     shake: { px: 5, ms: 120 },
@@ -344,7 +347,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapLeads: false,
     tapError: 6,
     chargeMs: 200,
-    chargeMinPower: 0.5,
+    quickPower: 0.75,
     barrel: 32,
     kick: 8,
     shake: { px: 4, ms: 110 },

@@ -92,6 +92,8 @@ export class RaidScene extends Phaser.Scene {
   /** 最後に狙った方向(ラジアン) */
   private aimAngle = 0;
   private tapFire = new TapFire<Enemy>();
+  /** 長押しでためている間、離したら撃つ相手 */
+  private holdTarget: Enemy | null = null;
   /** タップ射撃のぶれ(ラジアン)。撃つまで照準が震えないよう、1発ごとに決め直す */
   private tapError = 0;
   private volley = 0;
@@ -115,6 +117,7 @@ export class RaidScene extends Phaser.Scene {
     this.committed = false;
     this.aimLineHideAt = 0;
     this.tapFire = new TapFire();
+    this.holdTarget = null;
     this.hits.clear();
     this.cameras.main.setBackgroundColor('#0b0d10');
     this.worldLayer = this.add.layer();
@@ -146,6 +149,8 @@ export class RaidScene extends Phaser.Scene {
     this.physics.add.collider(this.enemyGroup, walls);
     this.physics.add.collider(this.enemyGroup, this.enemyGroup);
     this.physics.add.collider(this.player, this.enemyGroup);
+    // 押し合いは壁との衝突より後に計算されるので、混み合うと壁へ押し込まれる。最後に必ず壁から出す
+    this.physics.world.on(Phaser.Physics.Arcade.Events.WORLD_STEP, this.keepOutOfWalls, this);
 
     this.targets = [this.player, ...this.enemies];
     this.bullets = new BulletSystem<Player | Enemy>(this.map, {
@@ -169,7 +174,7 @@ export class RaidScene extends Phaser.Scene {
     this.heartbeat = createLoop(this, 'heartbeat');
 
     this.setupCameras();
-    this.controls = new TouchControls(this);
+    this.controls = new TouchControls(this, this.player.weapon.def.chargeMs > 0);
     this.hud = new Hud(this, this.uiLayer, { controls: this.controls, player: this.player, raid: this.raid, map: this.map, zone: this.zone });
 
     this.addExitButton();
@@ -185,6 +190,17 @@ export class RaidScene extends Phaser.Scene {
       this.heartbeat?.destroy();
       this.heartbeat = null;
     });
+  }
+
+  private keepOutOfWalls(): void {
+    for (const { body } of this.targets) {
+      if (!body.enable) continue;
+      const p = { x: body.center.x, y: body.center.y };
+      if (!this.map.pushOutOfWalls(p, body.halfWidth)) continue;
+      body.position.x += p.x - body.center.x;
+      body.position.y += p.y - body.center.y;
+      body.updateCenter();
+    }
   }
 
   private setupCameras(): void {
@@ -354,6 +370,7 @@ export class RaidScene extends Phaser.Scene {
   /** 照準の向きを決める。タップ射撃中なら狙う方向を返す */
   private stepAim(time: number, dt: number, c: ControlState): number | null {
     const { tapFire, player } = this;
+    this.holdTarget = c.aimHold && !tapFire.active ? this.nearestTarget() : null;
     if (c.aiming) {
       if (tapFire.active) {
         tapFire.cancel();
@@ -363,13 +380,21 @@ export class RaidScene extends Phaser.Scene {
       this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
       return null;
     }
-    const { charging } = player.weapon;
-    // ためている間は、撃てずに待っている時間に数えない
-    tapFire.step(charging ? 0 : dt);
-    // ため切る前に離した弾も、狙っていた方向へ飛ばす
-    if (!tapFire.active) return charging ? this.aimAngle : null;
+    if (tapFire.active) {
+      tapFire.step(dt);
+      // 撃つ前に相手が倒れた。ためた分で別の方向へ撃たない
+      if (!tapFire.active) player.weapon.cancelCharge();
+    }
+    if (this.holdTarget) {
+      this.aimAngle = this.leadAngle(this.holdTarget);
+      this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
+      return this.aimAngle;
+    }
+    if (c.aimHold && !tapFire.active) return null;
+    // 狙って撃つ途中、ため切る前に離した弾も、狙っていた方向へ飛ばす
+    if (!tapFire.active) return player.weapon.charging ? this.aimAngle : null;
     const { target } = tapFire;
-    this.aimAngle = target ? this.tapAngle(target) : player.facing;
+    this.aimAngle = target ? this.leadAngle(target) + this.tapError : player.facing;
     this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
     return this.aimAngle;
   }
@@ -378,15 +403,15 @@ export class RaidScene extends Phaser.Scene {
     this.tapError = Phaser.Math.DegToRad((Math.random() * 2 - 1) * this.player.weapon.def.tapError);
   }
 
-  /** タップ射撃で敵を狙う方向。どこまで正確に狙うかは武器ごとに違う */
-  private tapAngle(e: Enemy): number {
+  /** オートエイムで敵を狙う方向(ぶれを除く)。動きを見越すかは武器ごとに違う */
+  private leadAngle(e: Enemy): number {
     const { x, y, weapon } = this.player;
     const { bulletSpeed, tapLeads } = weapon.def;
     // 弾が届くまでに相手が動く分を見越す
     const seconds = tapLeads ? Math.hypot(e.x - x, e.y - y) / bulletSpeed : 0;
     const dx = e.x + e.body.velocity.x * seconds - x;
     const dy = e.y + e.body.velocity.y * seconds - y;
-    return Math.atan2(dy, dx) + this.tapError;
+    return Math.atan2(dy, dx);
   }
 
   /** 画面に見えていて、射程内で、壁に遮られていない最寄りの敵 */
@@ -534,7 +559,7 @@ export class RaidScene extends Phaser.Scene {
 
   private stepWeapon(dt: number, c: ControlState): void {
     const { weapon } = this.player;
-    const r = weapon.step(dt, c.firing || this.tapFire.active, c.moveMag > 0);
+    const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.aimHold, moving: c.moveMag > 0 });
     for (let i = 0; i < r.shots; i++) this.playerShoot(r.power);
     this.tapFire.onShots(r.shots);
     if (r.shots > 0) this.rollTapError();
@@ -776,7 +801,7 @@ export class RaidScene extends Phaser.Scene {
     if (hit.hit) g.fillStyle(0xffffff, 0.9).fillCircle(hit.x, hit.y, 3);
 
     // タップ射撃で狙っている相手
-    const { target } = this.tapFire;
+    const target = this.tapFire.target ?? this.holdTarget;
     if (target) g.lineStyle(3, 0xffd84a, 0.95).strokeCircle(target.x, target.y, target.hitRadius + 9);
   }
 
@@ -823,7 +848,7 @@ export class RaidScene extends Phaser.Scene {
     if (goal && Math.hypot(goal.x - x, goal.y - y) > TUTORIAL.arrowHideWithin) this.drawArrow(g, Math.atan2(goal.y - y, goal.x - x));
     if (alive && weapon.charging) {
       g.lineStyle(4, 0x000000, 0.45).strokeCircle(x, y, 24);
-      drawArc(g, x, y, 24, weapon.chargeProgress, 0x7ab8ff, 4);
+      drawArc(g, x, y, 24, weapon.chargeProgress, weapon.chargeProgress < 1 ? 0x7ab8ff : 0xffd84a, 4);
     }
     if (alive && weapon.reloading) {
       g.lineStyle(4, 0x000000, 0.45).strokeCircle(x, y, 28);

@@ -21,6 +21,8 @@ export interface ControlState {
   firing: boolean;
   /** このフレームで右スティックがタップされた(オートエイム射撃) */
   aimTap: boolean;
+  /** 右側に指を置いたまま動かしていない(離すと aimTap になる)。ためが要る武器の時だけ */
+  aimHold: boolean;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface ControlState {
 export class TouchControls {
   private readonly settings = loadSettings();
   readonly left = new VirtualStick({ followBase: CONTROLS.leftStickFollows && !this.settings.fixedMoveStick });
-  readonly right = new VirtualStick({ followBase: CONTROLS.rightStickFollows });
+  readonly right: VirtualStick;
 
   readonly state: ControlState = {
     moveX: 0,
@@ -41,6 +43,7 @@ export class TouchControls {
     aimY: 0,
     firing: false,
     aimTap: false,
+    aimHold: false,
   };
 
   private keys?: {
@@ -54,7 +57,12 @@ export class TouchControls {
     d: Phaser.Input.Keyboard.Key;
   };
 
-  constructor(private readonly scene: Phaser.Scene) {
+  /** holdToCharge: 指を置いたまま動かさない間はため、離すとオートエイムで撃つ */
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly holdToCharge: boolean,
+  ) {
+    this.right = new VirtualStick({ followBase: CONTROLS.rightStickFollows, holdIsTap: holdToCharge });
     // 同時タッチ: 左右スティック + 予備
     scene.input.addPointer(3);
 
@@ -137,8 +145,8 @@ export class TouchControls {
 
     // --- 照準 ---
     const maybeTap = this.right.maybeTap(performance.now());
-    // 固定時は置いた瞬間から傾くので、タップと分かるまで向きを変えない
-    s.aiming = this.right.active && !(this.settings.fixedAimStick && maybeTap);
+    // 固定時は置いた瞬間から傾き、長押し中は指がぶれる。タップでないと分かるまで向きを変えない
+    s.aiming = this.right.active && !((this.settings.fixedAimStick || this.holdToCharge) && maybeTap);
     if (s.aiming) {
       s.aimX = this.right.dirX;
       s.aimY = this.right.dirY;
@@ -146,6 +154,7 @@ export class TouchControls {
     // タップの指ぶれで、狙っていない方向へ撃たないようにする
     s.firing = this.right.active && !maybeTap;
     s.aimTap = this.right.consumeTap();
+    s.aimHold = this.holdToCharge && maybeTap;
     this.left.consumeTap();
   }
 
