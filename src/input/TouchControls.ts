@@ -1,12 +1,8 @@
 import Phaser from 'phaser';
 import { CONTROLS } from '../config/balance';
 import { loadSettings } from '../meta/Settings';
+import { controlPosition, type ControlId } from './ControlLayout';
 import { VirtualStick } from './VirtualStick';
-
-/** 移動スティックの定位置。固定しない設定では、指を置く目安になる */
-export function moveStickHome(screenHeight: number): { x: number; y: number } {
-  return { x: CONTROLS.stickGuideSideMargin, y: screenHeight - CONTROLS.stickGuideBottomMargin };
-}
 
 /**
  * ゲームロジックが読むだけの入力スナップショット。
@@ -32,8 +28,8 @@ export interface ControlState {
  * デスクトップ確認用に WASD/矢印キーも移動として受け付ける。
  */
 export class TouchControls {
-  private readonly fixedMoveStick = loadSettings().fixedMoveStick;
-  readonly left = new VirtualStick({ followBase: CONTROLS.leftStickFollows && !this.fixedMoveStick });
+  private readonly settings = loadSettings();
+  readonly left = new VirtualStick({ followBase: CONTROLS.leftStickFollows && !this.settings.fixedMoveStick });
   readonly right = new VirtualStick({ followBase: CONTROLS.rightStickFollows });
 
   readonly state: ControlState = {
@@ -89,8 +85,13 @@ export class TouchControls {
     const isLeft = pointer.x < this.scene.scale.width * CONTROLS.leftZoneRatio;
     const stick = isLeft ? this.left : this.right;
     if (stick.held) return;
-    const fixed = isLeft && this.fixedMoveStick;
-    stick.claim(pointer, now, fixed ? moveStickHome(this.scene.scale.height) : undefined);
+    const fixed = isLeft ? this.settings.fixedMoveStick : this.settings.fixedAimStick;
+    stick.claim(pointer, now, fixed ? this.position(isLeft ? 'move' : 'aim') : undefined);
+  }
+
+  /** 設定された配置での中心位置。固定しないスティックでは、指を置く目安になる */
+  position(id: ControlId): { x: number; y: number } {
+    return controlPosition(this.settings.layout, id, this.scene.scale.width, this.scene.scale.height);
   }
 
   private onUp(pointer: Phaser.Input.Pointer): void {
@@ -135,13 +136,15 @@ export class TouchControls {
     }
 
     // --- 照準 ---
-    s.aiming = this.right.active;
+    const maybeTap = this.right.maybeTap(performance.now());
+    // 固定時は置いた瞬間から傾くので、タップと分かるまで向きを変えない
+    s.aiming = this.right.active && !(this.settings.fixedAimStick && maybeTap);
     if (s.aiming) {
       s.aimX = this.right.dirX;
       s.aimY = this.right.dirY;
     }
     // タップの指ぶれで、狙っていない方向へ撃たないようにする
-    s.firing = this.right.active && !this.right.maybeTap(performance.now());
+    s.firing = this.right.active && !maybeTap;
     s.aimTap = this.right.consumeTap();
     this.left.consumeTap();
   }

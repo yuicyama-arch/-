@@ -63,6 +63,8 @@ export class RaidScene extends Phaser.Scene {
   /** 最後に狙った方向(ラジアン) */
   private aimAngle = 0;
   private tapFire = new TapFire<Enemy>();
+  /** 今回のタップ射撃のぶれ(ラジアン)。撃つまで照準が震えないよう、タップごとに1回決める */
+  private tapError = 0;
   private volley = 0;
   private readonly hits = new Map<Enemy, Hit>();
   private hitStopMs = 0;
@@ -268,7 +270,9 @@ export class RaidScene extends Phaser.Scene {
     this.hud.update(time);
     const c = this.controls.state;
     if (c.aimTap && this.player.alive && !this.raid.outcome) {
-      this.tapFire.start(this.nearestTarget(), this.player.weapon.def.tapShots);
+      const { def } = this.player.weapon;
+      this.tapFire.start(this.nearestTarget(), def.tapShots);
+      this.tapError = Phaser.Math.DegToRad((Math.random() * 2 - 1) * def.tapError);
     }
 
     if (this.hitStopMs > 0) {
@@ -308,16 +312,20 @@ export class RaidScene extends Phaser.Scene {
     tapFire.step(dt);
     if (!tapFire.active) return null;
     const { target } = tapFire;
-    this.aimAngle = target ? this.leadAngle(target) : player.facing;
+    this.aimAngle = target ? this.tapAngle(target) : player.facing;
     this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
     return this.aimAngle;
   }
 
-  /** 弾が届くまでに相手が動く分を見越した方向 */
-  private leadAngle(e: Enemy): number {
+  /** タップ射撃で敵を狙う方向。どこまで正確に狙うかは武器ごとに違う */
+  private tapAngle(e: Enemy): number {
     const { x, y, weapon } = this.player;
-    const seconds = Math.hypot(e.x - x, e.y - y) / weapon.def.bulletSpeed;
-    return Math.atan2(e.y + e.body.velocity.y * seconds - y, e.x + e.body.velocity.x * seconds - x);
+    const { bulletSpeed, tapLeads } = weapon.def;
+    // 弾が届くまでに相手が動く分を見越す
+    const seconds = tapLeads ? Math.hypot(e.x - x, e.y - y) / bulletSpeed : 0;
+    const dx = e.x + e.body.velocity.x * seconds - x;
+    const dy = e.y + e.body.velocity.y * seconds - y;
+    return Math.atan2(dy, dx) + this.tapError;
   }
 
   /** 画面に見えていて、射程内で、壁に遮られていない最寄りの敵 */
