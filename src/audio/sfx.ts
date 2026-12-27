@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { SOUND } from '../config/balance';
+import { SOUND, type WeaponId } from '../config/balance';
 
 /**
  * 効果音は起動時に波形を計算し、Phaser の音声キャッシュへ登録する。
@@ -7,7 +7,15 @@ import { SOUND } from '../config/balance';
  */
 export const SFX = {
   shotAr: 'sfx_shot_ar',
+  shotSmg: 'sfx_shot_smg',
+  shotSg: 'sfx_shot_sg',
+  shotDmr: 'sfx_shot_dmr',
   shotEnemy: 'sfx_shot_enemy',
+  shotSniper: 'sfx_shot_sniper',
+  laser: 'sfx_laser',
+  rusherCry: 'sfx_rusher_cry',
+  melee: 'sfx_melee',
+  shell: 'sfx_shell',
   hit: 'sfx_hit',
   kill: 'sfx_kill',
   wall: 'sfx_wall',
@@ -27,6 +35,14 @@ export const SFX = {
 } as const;
 
 export type SfxName = keyof typeof SFX;
+
+/** 武器ごとの発砲音 */
+export const SHOT_SFX: Record<WeaponId, SfxName> = {
+  ar_rhino: 'shotAr',
+  smg_hornet: 'shotSmg',
+  sg_bulldog: 'shotSg',
+  dmr_heron: 'shotDmr',
+};
 
 /** 時刻 t(秒)の波形を返す関数。フィルタの状態を持つので、音ごとに作り直す */
 type Voice = (t: number) => number;
@@ -70,6 +86,17 @@ function tone(at: number, freq: number, decay: number): Voice {
   };
 }
 
+/** 発砲音の型。はじける高音(crack)と、押し出す低音(punch)を重ねる */
+function gunshot(
+  rate: number,
+  crack: { from: number; to: number; close: number; gain: number; decay: number },
+  punch: { from: number; to: number; speed: number; gain: number; decay: number },
+): Voice {
+  const n = filteredNoise(rate, (t) => crack.to + crack.from * Math.exp(-t * crack.close));
+  const s = sweep(rate, punch.from, punch.to, punch.speed);
+  return (t) => n(t) * crack.gain * Math.exp(-t * crack.decay) + s(t) * punch.gain * Math.exp(-t * punch.decay);
+}
+
 /** 複数の音を重ねる */
 function mix(gain: number, ...voices: Voice[]): Voice {
   return (t) => gain * voices.reduce((sum, v) => sum + v(t), 0);
@@ -78,18 +105,72 @@ function mix(gain: number, ...voices: Voice[]): Voice {
 const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }> = {
   shotAr: {
     seconds: 0.24,
+    make: (rate) =>
+      gunshot(rate, { from: 8000, to: 900, close: 45, gain: 2.1, decay: 26 }, { from: 210, to: 52, speed: 38, gain: 0.9, decay: 20 }),
+  },
+  // 軽く乾いた音
+  shotSmg: {
+    seconds: 0.15,
+    make: (rate) =>
+      gunshot(rate, { from: 9000, to: 1500, close: 60, gain: 1.9, decay: 42 }, { from: 300, to: 95, speed: 50, gain: 0.7, decay: 34 }),
+  },
+  // 重く長い音
+  shotSg: {
+    seconds: 0.45,
+    make: (rate) =>
+      gunshot(rate, { from: 5500, to: 420, close: 22, gain: 2.8, decay: 12 }, { from: 160, to: 36, speed: 22, gain: 1.4, decay: 10 }),
+  },
+  // 鋭い破裂と、尾を引く響き
+  shotDmr: {
+    seconds: 0.5,
     make: (rate) => {
-      const crack = filteredNoise(rate, (t) => 900 + 8000 * Math.exp(-t * 45));
-      const punch = sweep(rate, 210, 52, 38);
-      return (t) => crack(t) * 2.1 * Math.exp(-t * 26) + punch(t) * 0.9 * Math.exp(-t * 20);
+      const shot = gunshot(rate, { from: 11000, to: 700, close: 30, gain: 2.6, decay: 18 }, { from: 280, to: 44, speed: 30, gain: 1.2, decay: 13 });
+      const tail = filteredNoise(rate, () => 900);
+      return (t) => shot(t) + tail(t) * 0.8 * Math.exp(-t * 7);
     },
   },
   shotEnemy: {
     seconds: 0.2,
+    make: (rate) =>
+      gunshot(rate, { from: 2200, to: 500, close: 40, gain: 2, decay: 30 }, { from: 330, to: 120, speed: 30, gain: 0.5, decay: 28 }),
+  },
+  shotSniper: {
+    seconds: 0.5,
+    make: (rate) =>
+      gunshot(rate, { from: 7000, to: 600, close: 26, gain: 2.4, decay: 11 }, { from: 420, to: 60, speed: 26, gain: 0.9, decay: 13 }),
+  },
+  // 予告線: 発砲に向けて高くなる
+  laser: {
+    seconds: 1.1,
     make: (rate) => {
-      const body = filteredNoise(rate, (t) => 500 + 2200 * Math.exp(-t * 40));
-      const punch = sweep(rate, 330, 120, 30);
-      return (t) => body(t) * 2 * Math.exp(-t * 30) + punch(t) * 0.5 * Math.exp(-t * 28);
+      let phase = 0;
+      return (t) => {
+        phase += (TAU * (520 + 620 * t * t)) / rate;
+        return Math.sin(phase) * 0.45 * Math.min(1, t * 20) * (0.55 + 0.45 * Math.sin(TAU * (8 + 10 * t) * t));
+      };
+    },
+  },
+  rusherCry: {
+    seconds: 0.4,
+    make: (rate) => {
+      const growl = sweep(rate, 240, 95, 7);
+      const breath = filteredNoise(rate, () => 1300);
+      return (t) => (growl(t) * (0.7 + 0.3 * Math.sin(TAU * 38 * t)) + breath(t) * 0.8) * Math.min(1, t * 40) * Math.exp(-t * 7);
+    },
+  },
+  melee: {
+    seconds: 0.22,
+    make: (rate) => {
+      const swish = filteredNoise(rate, (t) => 600 + 5000 * Math.exp(-(((t - 0.05) * 28) ** 2)));
+      return (t) => swish(t) * 1.7 * Math.exp(-t * 16);
+    },
+  },
+  shell: {
+    seconds: 0.12,
+    make: () => {
+      const a = click(0, 480);
+      const b = click(0.04, 820);
+      return (t) => a(t) + b(t) * 0.7;
     },
   },
   hit: {
@@ -202,9 +283,15 @@ export interface PlayOptions {
   detune?: number;
 }
 
+/** 音ごとの、最後に鳴らした時刻 */
+const lastPlayed = new Map<SfxName, number>();
+
 export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune }: PlayOptions = {}): void {
   const key = SFX[name];
   if (gain <= 0 || !scene.cache.audio.exists(key)) return;
+  const now = performance.now();
+  if (now - (lastPlayed.get(name) ?? -Infinity) < SOUND.minGapMs) return;
+  lastPlayed.set(name, now);
   scene.sound.play(key, {
     volume: SOUND[name] * gain,
     detune: detune ?? (Math.random() * 2 - 1) * SOUND.detune,

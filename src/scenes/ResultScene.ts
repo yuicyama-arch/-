@@ -54,11 +54,12 @@ export class ResultScene extends Phaser.Scene {
     this.label(cx, height * 0.55, `撃破 ${data.kills}    タイム ${time}`, 17, '#e6edf3');
     this.label(cx, height * 0.64, `倉庫  スクラップ ${data.stash.scrap}   設計図のかけら ${data.stash.blueprint}`, 13, '#9aa4b2');
 
-    this.button(cx - 75, height * 0.83, 230, 'もう一度出撃', 0xf2b532, '#0b0d10', () => {
+    this.button(cx - 125, height * 0.83, 220, 'もう一度出撃', 0xf2b532, '#0b0d10', () => {
       const start: RaidStartData = { weapon: data.weapon };
       this.scene.start('Raid', start);
     });
-    this.button(cx + 125, height * 0.83, 130, 'メニュー', 0x2a2f36, '#e6edf3', () => this.scene.start('Menu'));
+    this.button(cx + 58, height * 0.83, 122, '武器を変更', 0x2a2f36, '#e6edf3', () => this.scene.start('Loadout'));
+    this.button(cx + 187, height * 0.83, 112, 'メニュー', 0x2a2f36, '#e6edf3', () => this.scene.start('Menu'));
   }
 
   private label(x: number, y: number, text: string, size: number, color: string, bold = false): Phaser.GameObjects.Text {
@@ -102,7 +103,7 @@ export class ResultScene extends Phaser.Scene {
 
   private button(x: number, y: number, w: number, text: string, fill: number, color: string, onTap: () => void): void {
     const bg = this.add.rectangle(x, y, w, 56, fill).setAlpha(0.4);
-    const label = this.label(x, y, text, 20, color, true).setAlpha(0.4);
+    const label = this.label(x, y, text, w > 200 ? 20 : 16, color, true).setAlpha(0.4);
     this.time.delayedCall(TAP_GUARD_MS, () => {
       bg.setAlpha(1).setInteractive({ useHandCursor: true }).once(Phaser.Input.Events.POINTER_DOWN, onTap);
       label.setAlpha(1);

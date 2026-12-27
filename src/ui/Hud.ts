@@ -145,9 +145,10 @@ export class Hud {
     this.reloadLabel = text(10, '#b8c1cc').setOrigin(0.5).setText('リロード');
 
     this.hintText = scene.add
-      .text(0, 0, '物資を集めて、緑の脱出ゾーンへ', {
+      .text(0, 0, '物資を集めて、緑の脱出ゾーンへ\n右側を軽くタップで、近くの敵を自動で狙う', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '16px',
+        fontSize: '15px',
+        align: 'center',
         color: '#e6edf3',
         backgroundColor: '#00000066',
         padding: { x: 12, y: 6 },

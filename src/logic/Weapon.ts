@@ -6,6 +6,8 @@ export interface WeaponStep {
   shots: number;
   reloadStarted: boolean;
   reloadFinished: boolean;
+  /** 1発ずつ込める武器で、1発入った */
+  shellLoaded: boolean;
   /** 弾が1発もない状態で引き金を引いた瞬間 */
   dryFire: boolean;
 }
@@ -24,7 +26,7 @@ export class Weapon {
   private reloadLeftMs = 0;
   private reloadRequested = false;
   private triggerHeld = false;
-  private readonly result: WeaponStep = { shots: 0, reloadStarted: false, reloadFinished: false, dryFire: false };
+  private readonly result: WeaponStep = { shots: 0, reloadStarted: false, reloadFinished: false, shellLoaded: false, dryFire: false };
 
   constructor(readonly def: WeaponDef) {
     this.ammo = def.magazine;
@@ -38,7 +40,14 @@ export class Weapon {
 
   /** リロードの進み具合 0〜1(リロード中でなければ 0) */
   get reloadProgress(): number {
-    return this.reloading ? 1 - this.reloadLeftMs / this.def.reloadMs : 0;
+    if (!this.reloading) return 0;
+    const step = 1 - this.reloadLeftMs / this.reloadStepMs;
+    return this.def.reloadPerShell ? (this.ammo + step) / this.def.magazine : step;
+  }
+
+  /** 1回の装填にかかる時間 */
+  private get reloadStepMs(): number {
+    return this.def.reloadPerShell ? this.def.reloadMs / this.def.magazine : this.def.reloadMs;
   }
 
   addReserve(rounds: number): void {
@@ -52,21 +61,14 @@ export class Weapon {
   step(dtMs: number, trigger: boolean): WeaponStep {
     const r = this.result;
     r.shots = 0;
-    r.reloadStarted = false;
-    r.reloadFinished = false;
-    r.dryFire = trigger && !this.triggerHeld && this.ammo === 0 && this.reserve === 0;
+    r.reloadStarted = r.reloadFinished = r.shellLoaded = false;
+    const pressed = trigger && !this.triggerHeld;
     this.triggerHeld = trigger;
+    r.dryFire = pressed && this.ammo === 0 && this.reserve === 0;
 
-    if (this.reloading) {
-      this.reloadLeftMs -= dtMs;
-      if (this.reloadLeftMs <= 0) {
-        this.reloadLeftMs = 0;
-        const loaded = Math.min(this.def.magazine - this.ammo, this.reserve);
-        this.ammo += loaded;
-        this.reserve -= loaded;
-        r.reloadFinished = true;
-      }
-    }
+    // 1発ずつ込める武器は、引き金を引き直せば途中で切り上げて撃てる
+    if (this.def.reloadPerShell && pressed && this.ammo > 0) this.reloadLeftMs = 0;
+    if (this.reloading) this.stepReload(dtMs, r);
 
     this.cooldownMs -= dtMs;
     const canFire = trigger && !this.reloading && this.ammo > 0;
@@ -87,16 +89,39 @@ export class Weapon {
     const wantsReload = this.reloadRequested || this.ammo === 0;
     this.reloadRequested = false;
     if (wantsReload && !this.reloading && this.reserve > 0 && this.ammo < this.def.magazine) {
-      this.reloadLeftMs = this.def.reloadMs;
+      this.reloadLeftMs = this.reloadStepMs;
       r.reloadStarted = true;
     }
     return r;
   }
 
-  /** 1発分の弾道のずれ(ラジアン)を返し、反動で拡散を広げる */
-  nextShotOffset(rng: () => number): number {
-    const half = (this.spread * Math.PI) / 360;
+  /**
+   * index 番目の弾の、照準からのずれ(ラジアン)。
+   * 散弾は扇を等分した区画に1つずつ散らし、運で片寄らないようにする。
+   */
+  aimOffset(index: number, rng: () => number): number {
+    const across = (index + rng()) / this.def.pellets;
+    return ((across * 2 - 1) * this.spread * Math.PI) / 360;
+  }
+
+  /** 1発撃った反動で拡散を広げる */
+  recoil(): void {
     this.spread = Math.min(this.def.spreadMax, this.spread + this.def.spreadPerShot);
-    return (rng() * 2 - 1) * half;
+  }
+
+  private stepReload(dtMs: number, r: WeaponStep): void {
+    this.reloadLeftMs -= dtMs;
+    if (this.reloadLeftMs > 0) return;
+    const room = this.def.magazine - this.ammo;
+    const loaded = Math.min(this.def.reloadPerShell ? 1 : room, room, this.reserve);
+    this.ammo += loaded;
+    this.reserve -= loaded;
+    if (this.def.reloadPerShell && this.ammo < this.def.magazine && this.reserve > 0) {
+      r.shellLoaded = true;
+      this.reloadLeftMs += this.reloadStepMs;
+    } else {
+      this.reloadLeftMs = 0;
+      r.reloadFinished = true;
+    }
   }
 }

@@ -16,32 +16,79 @@
     {
       "tx": 9,
       "ty": 25,
-      "count": 3
+      "members": [
+        "grunt",
+        "grunt",
+        "grunt"
+      ]
     },
     {
       "tx": 26,
       "ty": 33,
-      "count": 3
+      "members": [
+        "grunt",
+        "grunt",
+        "rusher"
+      ]
     },
     {
       "tx": 10,
       "ty": 15,
-      "count": 3
+      "members": [
+        "grunt",
+        "grunt",
+        "grunt"
+      ]
     },
     {
       "tx": 18,
       "ty": 24,
-      "count": 4
+      "members": [
+        "grunt",
+        "grunt",
+        "grunt",
+        "rusher"
+      ]
     },
     {
       "tx": 28,
       "ty": 19,
-      "count": 4
+      "members": [
+        "grunt",
+        "grunt",
+        "rusher",
+        "rusher"
+      ]
     },
     {
       "tx": 25,
       "ty": 10,
-      "count": 3
+      "members": [
+        "grunt",
+        "grunt",
+        "rusher"
+      ]
+    },
+    {
+      "tx": 12,
+      "ty": 8,
+      "members": [
+        "marksman"
+      ]
+    },
+    {
+      "tx": 26,
+      "ty": 11,
+      "members": [
+        "marksman"
+      ]
+    },
+    {
+      "tx": 37,
+      "ty": 23,
+      "members": [
+        "marksman"
+      ]
     }
   ],
   "rows": [

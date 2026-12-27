@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GRUNT, PLAYER, WORLD } from '../config/balance';
+import { ENEMIES, PLAYER, WORLD, type WeaponId } from '../config/balance';
 
 /**
  * v1 のプレースホルダー用テクスチャを図形から生成する。
@@ -8,8 +8,10 @@ import { GRUNT, PLAYER, WORLD } from '../config/balance';
 export const TEX = {
   tiles: 'tiles',
   player: 'player',
-  gun: 'gun',
   grunt: 'grunt',
+  rusher: 'rusher',
+  marksman: 'marksman',
+  slash: 'fx_slash',
   muzzle: 'fx_muzzle',
   spark: 'fx_spark',
   casing: 'fx_casing',
@@ -25,6 +27,14 @@ export const TEX = {
   knob: 'stick_knob',
   base: 'stick_base',
 } as const;
+
+/** 自機が持つ銃(右向き。右端が銃口) */
+export const GUN_TEX: Record<WeaponId, string> = {
+  ar_rhino: 'gun_ar',
+  smg_hornet: 'gun_smg',
+  sg_bulldog: 'gun_sg',
+  dmr_heron: 'gun_dmr',
+};
 
 /** タイルセット内のインデックス */
 export const TILE_INDEX = {
@@ -87,28 +97,71 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.generateTexture(TEX.player, size, size);
   g.clear();
 
-  // --- 自機の銃(右向き。本体と別にして反動で動かす) ---
-  g.fillStyle(0x14171c);
-  g.fillRect(0, 1, 22, 6);
-  g.fillStyle(0x8a94a3);
-  g.fillRect(2, 2, 17, 2);
-  g.generateTexture(TEX.gun, 22, 8);
+  // --- 自機の銃(本体と別にして反動で動かす) ---
+  const gun = (id: WeaponId, w: number, h: number, body: () => void) => {
+    g.fillStyle(0x14171c);
+    body();
+    g.generateTexture(GUN_TEX[id], w, h);
+    g.clear();
+  };
+  gun('ar_rhino', 22, 10, () => {
+    g.fillRect(0, 2, 22, 6);
+    g.fillStyle(0x8a94a3).fillRect(2, 3, 17, 2);
+  });
+  gun('smg_hornet', 17, 12, () => {
+    g.fillRect(0, 2, 12, 8).fillRect(12, 4, 5, 4);
+    g.fillStyle(0x5fc7c0).fillRect(2, 4, 8, 2);
+  });
+  gun('sg_bulldog', 23, 12, () => {
+    g.fillRect(0, 1, 23, 10);
+    g.fillStyle(0xb0703a).fillRect(2, 3, 9, 6);
+    g.fillStyle(0x8a94a3).fillRect(12, 3, 10, 2).fillRect(12, 7, 10, 2);
+  });
+  gun('dmr_heron', 32, 10, () => {
+    g.fillRect(0, 2, 16, 6).fillRect(16, 3, 16, 4);
+    g.fillStyle(0x7ab8ff).fillRect(5, 0, 8, 3);
+  });
+
+  // --- 敵(右向き)。色だけでなく輪郭でも見分けられるようにする ---
+  // グラント: 丸い体に短い銃
+  const gr = ENEMIES.grunt.radius;
+  const gc = gr + 10;
+  g.fillStyle(0x0f1216, 0.6).fillCircle(gc + 1, gc + 2, gr + 1);
+  g.fillStyle(0x14171c).fillRect(gc + 4, gc + 2, gr + 5, 5);
+  g.fillStyle(0xd2503f).fillCircle(gc, gc, gr);
+  g.fillStyle(0x7d2a22).fillCircle(gc, gc, gr * 0.55);
+  g.fillStyle(0xffd0c4).fillRect(gc + 5, gc - 5, 4, 10);
+  g.generateTexture(TEX.grunt, gc * 2, gc * 2);
+  g.clear();
+  // ラッシャー: 前へ突き出た角
+  const rr = ENEMIES.rusher.radius;
+  const rc = rr + 12;
+  g.fillStyle(0x0f1216, 0.6).fillCircle(rc + 1, rc + 2, rr + 1);
+  g.fillStyle(0xf4e3b8);
+  g.fillTriangle(rc + 4, rc - 15, rc + 13, rc - 7, rc + rr + 11, rc - 13);
+  g.fillTriangle(rc + 4, rc + 15, rc + 13, rc + 7, rc + rr + 11, rc + 13);
+  g.fillStyle(0xe8842c).fillCircle(rc, rc, rr);
+  g.fillStyle(0x8a4410).fillCircle(rc - 2, rc, rr * 0.55);
+  g.fillStyle(0xfff0d0).fillRect(rc + 7, rc - 7, 4, 4).fillRect(rc + 7, rc + 3, 4, 4);
+  g.generateTexture(TEX.rusher, rc * 2, rc * 2);
+  g.clear();
+  // マークスマン: 細身で長い銃
+  const mr = ENEMIES.marksman.radius;
+  const mc = mr + 20;
+  g.fillStyle(0x0f1216, 0.6).fillCircle(mc + 1, mc + 2, mr + 1);
+  g.fillStyle(0x14171c).fillRect(mc, mc + 1, mr + 19, 4);
+  g.fillStyle(0xa45be0).fillCircle(mc, mc, mr);
+  g.fillStyle(0x4f2375).fillCircle(mc, mc, mr * 0.55);
+  g.fillStyle(0xff5a4a).fillCircle(mc + 7, mc, 3);
+  g.generateTexture(TEX.marksman, mc * 2, mc * 2);
   g.clear();
 
-  // --- グラント(右向き。銃も一体) ---
-  const gr = GRUNT.radius;
-  const gc = gr + 10;
-  g.fillStyle(0x0f1216, 0.6);
-  g.fillCircle(gc + 1, gc + 2, gr + 1);
-  g.fillStyle(0x14171c);
-  g.fillRect(gc + 4, gc + 2, gr + 5, 5);
-  g.fillStyle(0xd2503f);
-  g.fillCircle(gc, gc, gr);
-  g.fillStyle(0x7d2a22);
-  g.fillCircle(gc, gc, gr * 0.55);
-  g.fillStyle(0xffd0c4);
-  g.fillRect(gc + 5, gc - 5, 4, 10);
-  g.generateTexture(TEX.grunt, gc * 2, gc * 2);
+  // --- 近接攻撃の跡(右向きの弧) ---
+  g.lineStyle(7, 0xffffff, 0.9);
+  g.beginPath();
+  g.arc(4, 36, 30, -1.1, 1.1);
+  g.strokePath();
+  g.generateTexture(TEX.slash, 40, 72);
   g.clear();
 
   // --- 発砲炎(右向き。左端が銃口) ---

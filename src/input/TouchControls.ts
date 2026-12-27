@@ -17,7 +17,7 @@ export interface ControlState {
   aimY: number;
   /** 右スティックを傾けている間 true(射撃トリガー) */
   firing: boolean;
-  /** このフレームで右スティックがタップされた(オートエイム、M4 で使用) */
+  /** このフレームで右スティックがタップされた(オートエイム射撃) */
   aimTap: boolean;
 }
 
@@ -131,7 +131,8 @@ export class TouchControls {
       s.aimX = this.right.dirX;
       s.aimY = this.right.dirY;
     }
-    s.firing = this.right.active;
+    // タップの指ぶれで、狙っていない方向へ撃たないようにする
+    s.firing = this.right.active && !this.right.maybeTap(performance.now());
     s.aimTap = this.right.consumeTap();
     this.left.consumeTap();
   }
