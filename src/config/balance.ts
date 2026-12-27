@@ -68,6 +68,8 @@ export const CONTROLS = {
   reloadButtonRadius: 32,
   /** リロードボタンの当たり判定の半径(見た目より広くして押し損ねを防ぐ) */
   reloadButtonHitRadius: 44,
+  /** 配置設定で、ボタンの上端がこれより上に来ないようにする(px)。体力や地図と重ねない */
+  layoutTopMargin: 100,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -209,6 +211,10 @@ export interface WeaponDef {
   pierces: boolean;
   /** タップ1回(オートエイム)で撃つ発数 */
   tapShots: number;
+  /** オートエイムが敵の移動先を見越して狙う。false なら撃った瞬間の位置を狙う */
+  tapLeads: boolean;
+  /** オートエイムのぶれ(度、±)。角度なので、遠い敵ほど外れやすくなる */
+  tapError: number;
   /** 銃口までの距離(px、自機の中心から)。見た目の銃の長さと弾道の描き始め */
   barrel: number;
   /** 発砲時の銃の跳ね(px)と画面揺れ */
@@ -239,6 +245,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     revealsOnFire: false,
     pierces: false,
     tapShots: 4,
+    tapLeads: true,
+    tapError: 0,
     barrel: 24,
     kick: 4,
     shake: { px: 1.4, ms: 60 },
@@ -264,6 +272,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     revealsOnFire: false,
     pierces: false,
     tapShots: 6,
+    tapLeads: true,
+    tapError: 0,
     barrel: 20,
     kick: 3,
     shake: { px: 1.1, ms: 50 },
@@ -289,6 +299,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     revealsOnFire: false,
     pierces: false,
     tapShots: 1,
+    tapLeads: true,
+    tapError: 0,
     barrel: 25,
     kick: 9,
     shake: { px: 5, ms: 120 },
@@ -314,6 +326,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     revealsOnFire: true,
     pierces: true,
     tapShots: 1,
+    tapLeads: false,
+    tapError: 4,
     barrel: 32,
     kick: 8,
     shake: { px: 4, ms: 110 },

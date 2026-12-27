@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { CONTROLS, EXTRACT, FEEL, PLAYER } from '../config/balance';
 import type { Player } from '../entities/Player';
-import { moveStickHome, type TouchControls } from '../input/TouchControls';
+import { controlRadius } from '../input/ControlLayout';
+import type { TouchControls } from '../input/TouchControls';
 import type { VirtualStick } from '../input/VirtualStick';
 import type { LootKind } from '../logic/Loot';
 import type { RaidState } from '../logic/RaidState';
 import type { MapData } from '../world/MapData';
-import { TEX } from '../world/Textures';
+import { STICK_BASE_RADIUS, TEX } from '../world/Textures';
 import { safeArea } from './safeArea';
 
 const HP_BAR = { w: 170, h: 12 } as const;
@@ -88,7 +89,7 @@ export class Hud {
     this.vignette = mk(TEX.vignette, 1, 0).setOrigin(0).setDepth(0).setVisible(true);
     this.warnVignette = mk(TEX.vignette, 1, 0).setOrigin(0).setDepth(0).setVisible(true);
 
-    const baseScale = (CONTROLS.stickRadius + CONTROLS.knobRadius * 0.5) / 78;
+    const baseScale = controlRadius('move') / STICK_BASE_RADIUS;
     const knobScale = CONTROLS.knobRadius / 38;
 
     // 指を置く目安(押していない時だけ薄く表示)
@@ -127,7 +128,7 @@ export class Hud {
     scene.tweens.add({ targets: this.mapZone, scale: 1.5, alpha: 0.5, duration: 600, yoyo: true, repeat: -1 });
 
     // リロードボタン(残弾表示を兼ねる)。右スティックを奪わないよう伝播を止める
-    const btnScale = CONTROLS.reloadButtonRadius / 78;
+    const btnScale = CONTROLS.reloadButtonRadius / STICK_BASE_RADIUS;
     const hitR = CONTROLS.reloadButtonHitRadius / btnScale;
     this.reloadBtn = mk(TEX.base, btnScale, 1).setVisible(true);
     this.reloadBtn.setInteractive(new Phaser.Geom.Circle(80, 80, hitR), Phaser.Geom.Circle.Contains);
@@ -168,9 +169,10 @@ export class Hud {
   private layout(): void {
     const w = this.scene.scale.width;
     const h = this.scene.scale.height;
-    const home = moveStickHome(h);
-    this.leftGuide.setPosition(home.x, home.y);
-    this.rightGuide.setPosition(w - CONTROLS.stickGuideSideMargin, h - CONTROLS.stickGuideBottomMargin);
+    const move = this.controls.position('move');
+    const aim = this.controls.position('aim');
+    this.leftGuide.setPosition(move.x, move.y);
+    this.rightGuide.setPosition(aim.x, aim.y);
     this.vignette.setDisplaySize(w, h);
     this.warnVignette.setDisplaySize(w, h);
 
@@ -192,8 +194,7 @@ export class Hud {
     this.extractText.setPosition(w / 2, h * 0.3);
     this.minimap.setPosition(this.minimapLeft(), MARGIN);
 
-    const bx = w - CONTROLS.reloadButtonRight;
-    const by = h - CONTROLS.reloadButtonBottom;
+    const { x: bx, y: by } = this.controls.position('reload');
     this.reloadBtn.setPosition(bx, by);
     this.reloadRing.setPosition(bx, by);
     this.ammoText.setPosition(bx, by - 5);

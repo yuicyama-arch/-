@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
+import { ControlsScene } from './scenes/ControlsScene';
 import { LoadoutScene } from './scenes/LoadoutScene';
 import { MenuScene } from './scenes/MenuScene';
 import { RaidScene } from './scenes/RaidScene';
@@ -35,7 +36,7 @@ const config: Phaser.Types.Core.GameConfig = {
   input: {
     activePointers: 4,
   },
-  scene: [BootScene, MenuScene, LoadoutScene, RaidScene, ResultScene],
+  scene: [BootScene, MenuScene, ControlsScene, LoadoutScene, RaidScene, ResultScene],
 };
 
 const game = new Phaser.Game(config);

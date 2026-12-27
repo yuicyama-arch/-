@@ -1,10 +1,15 @@
+import { defaultLayout, type ControlId, type ControlLayout } from '../input/ControlLayout';
+
 const KEY = 'scrap-raid-settings';
 
 export interface Settings {
-  /** 移動スティックを決まった位置に固定する。false なら指を置いた場所に出る */
+  /** スティックを決まった位置に固定する。false なら指を置いた場所に出る */
   fixedMoveStick: boolean;
+  fixedAimStick: boolean;
+  layout: ControlLayout;
 }
 
+/** 保存がない・壊れている項目は、項目ごとに初期値へ戻す */
 export function loadSettings(): Settings {
   let raw: unknown = null;
   try {
@@ -12,8 +17,14 @@ export function loadSettings(): Settings {
   } catch {
     // 下の初期値で続行する
   }
-  const d = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof Settings, unknown>>;
-  return { fixedMoveStick: d.fixedMoveStick === true };
+  const d = record(raw);
+  const saved = record(d.layout);
+  const layout = defaultLayout();
+  for (const id of Object.keys(layout) as ControlId[]) {
+    const { side, bottom } = record(saved[id]);
+    if (Number.isFinite(side) && Number.isFinite(bottom)) layout[id] = { side: side as number, bottom: bottom as number };
+  }
+  return { fixedMoveStick: d.fixedMoveStick === true, fixedAimStick: d.fixedAimStick === true, layout };
 }
 
 export function saveSettings(settings: Settings): void {
@@ -22,4 +33,8 @@ export function saveSettings(settings: Settings): void {
   } catch {
     // 保存できない環境では、次に読む時に初期値へ戻る
   }
+}
+
+function record(v: unknown): Record<string, unknown> {
+  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
 }

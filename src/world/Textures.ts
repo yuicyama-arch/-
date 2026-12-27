@@ -28,6 +28,9 @@ export const TEX = {
   base: 'stick_base',
 } as const;
 
+/** スティックの土台の画像の半径(px)。拡大率の計算に使う */
+export const STICK_BASE_RADIUS = 78;
+
 /** 自機が持つ銃(右向き。右端が銃口) */
 export const GUN_TEX: Record<WeaponId, string> = {
   ar_rhino: 'gun_ar',
@@ -254,9 +257,9 @@ export function generateTextures(scene: Phaser.Scene): void {
 
   // --- スティック ---
   g.fillStyle(0xffffff, 0.08);
-  g.fillCircle(80, 80, 78);
+  g.fillCircle(80, 80, STICK_BASE_RADIUS);
   g.lineStyle(2, 0xffffff, 0.35);
-  g.strokeCircle(80, 80, 78);
+  g.strokeCircle(80, 80, STICK_BASE_RADIUS);
   g.generateTexture(TEX.base, 160, 160);
   g.clear();
 
