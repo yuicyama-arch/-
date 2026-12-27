@@ -275,7 +275,8 @@ export class CombatFx {
     // 連射しても重ならないよう左右に散らす
     const ox = Phaser.Math.Between(-16, 16);
     const text = same?.text ?? this.takeText();
-    this.pop(text, x + ox, y - 14, String(total), kill ? '#ff6a55' : '#ffffff', kill ? 1.35 : 1, FEEL.damageTextMs);
+    // 強化で端数が出るので、丸めるのは表示だけにする
+    this.pop(text, x + ox, y - 14, String(Math.round(total)), kill ? '#ff6a55' : '#ffffff', kill ? 1.35 : 1, FEEL.damageTextMs);
     this.volleys.set(target, { volley, damage: total, text });
   }
 

@@ -1,32 +1,41 @@
+import { DEFAULT_WEAPON, type WeaponId } from '../config/balance';
 import type { LootBag } from '../logic/RaidState';
+import { MAX_LEVEL, WEAPON_IDS, advance, type Stash, type WeaponLevels } from '../logic/Upgrades';
 
 const KEY = 'scrap-raid-save';
-/** 保存形式を変えたら上げ、load で古い形式から変換する */
-const VERSION = 1;
+/** 保存形式を変えたら上げる。1: 物資とラン回数 / 2: 武器のレベルと装備を追加 */
+const VERSION = 2;
 
-export interface SaveData {
+/** 倉庫の物資と武器、そのほかの記録 */
+export interface SaveData extends Stash {
   version: number;
-  /** 倉庫の物資 */
-  scrap: number;
-  blueprint: number;
+  /** 最後に選んだ武器 */
+  equipped: WeaponId;
   /** 通算のラン回数 */
   runs: number;
 }
 
-function count(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
-}
+/** 端末に保存できない時に、アプリを開いている間だけ進み具合を保つための控え */
+let unsaved: string | null = null;
 
-/** 保存がない・壊れている・読めない(プライベートブラウズ等)時は初期状態を返す */
+/**
+ * 保存がない・壊れている項目は、項目ごとに初期値へ戻す。
+ * 古い形式にない項目も初期値で補われるので、物資やラン回数は引き継がれる。
+ */
 export function loadSave(): SaveData {
   let raw: unknown = null;
   try {
-    raw = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    raw = JSON.parse(unsaved ?? localStorage.getItem(KEY) ?? 'null');
   } catch {
     // 下の初期値で続行する
   }
-  const d = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof SaveData, unknown>>;
-  return { version: VERSION, scrap: count(d.scrap), blueprint: count(d.blueprint), runs: count(d.runs) };
+  const d = record(raw);
+  const levels = record(d.weapons);
+  const weapons = {} as WeaponLevels;
+  for (const id of WEAPON_IDS) weapons[id] = Math.min(MAX_LEVEL, count(levels[id]));
+  weapons[DEFAULT_WEAPON] = Math.max(1, weapons[DEFAULT_WEAPON]);
+  const equipped = WEAPON_IDS.find((id) => id === d.equipped && weapons[id] > 0) ?? DEFAULT_WEAPON;
+  return { version: VERSION, scrap: count(d.scrap), blueprint: count(d.blueprint), weapons, equipped, runs: count(d.runs) };
 }
 
 /**
@@ -40,10 +49,39 @@ export function commitRun(secured: LootBag | null): SaveData {
     save.scrap += secured.scrap;
     save.blueprint += secured.blueprint;
   }
+  return store(save);
+}
+
+/** 武器を解放・強化して保存する。できなければ null。解放した武器はそのまま装備する */
+export function advanceWeapon(id: WeaponId): SaveData | null {
+  const save = loadSave();
+  if (!advance(save, id)) return null;
+  if (save.weapons[id] === 1) save.equipped = id;
+  return store(save);
+}
+
+/** 解放済みの武器を装備する */
+export function equipWeapon(id: WeaponId): SaveData {
+  const save = loadSave();
+  if (save.weapons[id] > 0) save.equipped = id;
+  return store(save);
+}
+
+function store(save: SaveData): SaveData {
+  const json = JSON.stringify(save);
   try {
-    localStorage.setItem(KEY, JSON.stringify(save));
+    localStorage.setItem(KEY, json);
+    unsaved = null;
   } catch {
-    // 保存できない環境でも遊べるようにする
+    unsaved = json;
   }
   return save;
+}
+
+function count(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+}
+
+function record(v: unknown): Record<string, unknown> {
+  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
 }

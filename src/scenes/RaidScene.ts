@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { createLoop, playSfx, SHOT_SFX } from '../audio/sfx';
-import { BULLET, CAMERA, CONTROLS, EXTRACT, FEEL, GRUNT, MARKSMAN, PLAYER, RAID, RUSHER, SOUND, WEAPONS, WORLD } from '../config/balance';
+import { BULLET, CAMERA, CONTROLS, EXTRACT, FEEL, GRUNT, MARKSMAN, PLAYER, RAID, RUSHER, SOUND, WORLD } from '../config/balance';
 import mapJson from '../data/map01.json';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
@@ -13,7 +13,8 @@ import { NavGrid } from '../logic/NavGrid';
 import { rollSetup, type RaidSetup } from '../logic/RaidSetup';
 import { RaidState, type Outcome } from '../logic/RaidState';
 import { TapFire } from '../logic/TapFire';
-import { commitRun } from '../meta/Save';
+import { weaponAt } from '../logic/Upgrades';
+import { commitRun, loadSave } from '../meta/Save';
 import { drawArc, Hud } from '../ui/Hud';
 import { LootField, type Crate } from '../world/LootField';
 import { MapData, type RawMap } from '../world/MapData';
@@ -98,7 +99,7 @@ export class RaidScene extends Phaser.Scene {
     const setup = rollSetup(this.map, this.registry.get(LAST_SPAWN) ?? null, Math.random);
     this.registry.set(LAST_SPAWN, setup.spawn);
     const spawn = this.map.tileCenter(setup.spawn);
-    this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, WEAPONS[data.weapon]);
+    this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, weaponAt(data.weapon, loadSave().weapons[data.weapon]));
     // 壁ではなく、マップの中央を向いて始める
     this.player.facing = Math.atan2(this.map.heightPx / 2 - spawn.y, this.map.widthPx / 2 - spawn.x);
     this.spawnEnemies(setup.squads);
@@ -493,7 +494,7 @@ export class RaidScene extends Phaser.Scene {
         dy: Math.sin(angle),
         speed: def.bulletSpeed,
         radius: BULLET.playerRadius,
-        damage: Math.round(def.damage * power),
+        damage: def.damage * power,
         range: def.range,
         pierces: def.pierces,
         volley: this.volley,

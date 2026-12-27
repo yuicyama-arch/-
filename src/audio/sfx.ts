@@ -33,6 +33,8 @@ export const SFX = {
   timeUp: 'sfx_time_up',
   heartbeat: 'sfx_heartbeat',
   count: 'sfx_count',
+  upgrade: 'sfx_upgrade',
+  unlock: 'sfx_unlock',
 } as const;
 
 export type SfxName = keyof typeof SFX;
@@ -264,6 +266,12 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
     },
   },
   count: { seconds: 0.05, make: () => mix(0.6, tone(0, 1500, 80)) },
+  // 強化: 金具を締める音のあとに、短く上がる
+  upgrade: { seconds: 0.42, make: () => mix(0.5, click(0, 1900), click(0.07, 2400), tone(0.12, 659, 12), tone(0.19, 988, 10)) },
+  unlock: {
+    seconds: 0.85,
+    make: () => mix(0.45, click(0, 1200), tone(0.05, 440, 8), tone(0.14, 659, 7), tone(0.23, 880, 6), tone(0.33, 1319, 5)),
+  },
 };
 
 export function generateSfx(scene: Phaser.Scene): void {

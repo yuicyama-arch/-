@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { playSfx } from '../audio/sfx';
 import type { WeaponId } from '../config/balance';
 import type { LootBag, Outcome } from '../logic/RaidState';
+import { WEAPON_IDS, nextStep } from '../logic/Upgrades';
+import { loadSave } from '../meta/Save';
 import { TEX } from '../world/Textures';
 import type { RaidStartData } from './LoadoutScene';
 
@@ -58,7 +60,13 @@ export class ResultScene extends Phaser.Scene {
       const start: RaidStartData = { weapon: data.weapon };
       this.scene.start('Raid', start);
     });
-    this.button(cx + 58, height * 0.83, 122, '武器を変更', 0x2a2f36, '#e6edf3', () => this.scene.start('Loadout'));
+    // 解放・強化できる武器があれば、色と文字で知らせる
+    const save = loadSave();
+    const kinds = WEAPON_IDS.map((id) => nextStep(save, id)).filter((n) => n?.affordable).map((n) => n?.kind);
+    const canUnlock = kinds.includes('unlock');
+    const label = canUnlock ? '解放できる!' : kinds.length > 0 ? '強化できる!' : '武器・倉庫';
+    const fill = canUnlock ? 0x2c5f94 : kinds.length > 0 ? 0x2f7d4f : 0x2a2f36;
+    this.button(cx + 58, height * 0.83, 122, label, fill, '#ffffff', () => this.scene.start('Loadout'));
     this.button(cx + 187, height * 0.83, 112, 'メニュー', 0x2a2f36, '#e6edf3', () => this.scene.start('Menu'));
   }
 
