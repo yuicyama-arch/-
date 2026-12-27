@@ -15,7 +15,7 @@ export interface ControlState {
   aiming: boolean;
   aimX: number;
   aimY: number;
-  /** 右スティックを押している(射撃トリガー、M2 で使用) */
+  /** 右スティックを傾けている間 true(射撃トリガー) */
   firing: boolean;
   /** このフレームで右スティックがタップされた(オートエイム、M4 で使用) */
   aimTap: boolean;

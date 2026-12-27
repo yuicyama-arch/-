@@ -8,12 +8,18 @@ export interface RawMap {
   width: number;
   height: number;
   legend: Record<string, TileKind>;
+  squads: SquadDef[];
   rows: string[];
 }
 
 export interface TilePos {
   tx: number;
   ty: number;
+}
+
+/** 敵小隊の配置(タイル座標) */
+export interface SquadDef extends TilePos {
+  count: number;
 }
 
 export interface Rect {
@@ -41,12 +47,14 @@ export class MapData {
   readonly crates: TilePos[] = [];
   readonly milcrates: TilePos[] = [];
   readonly bushes: TilePos[] = [];
+  readonly squads: readonly SquadDef[];
 
   constructor(raw: RawMap) {
     this.width = raw.width;
     this.height = raw.height;
     this.widthPx = this.width * this.tileSize;
     this.heightPx = this.height * this.tileSize;
+    this.squads = raw.squads;
 
     let spawn: TilePos | null = null;
     this.tiles = raw.rows.map((row, ty) => {
@@ -120,8 +128,17 @@ export class MapData {
     return rects;
   }
 
+  /** 2点の間に壁がないか */
+  hasLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dist = Math.hypot(dx, dy);
+    if (dist === 0) return true;
+    return !this.raycastWall(x0, y0, dx / dist, dy / dist, dist).hit;
+  }
+
   /**
-   * 壁に当たるまでレイを飛ばし、到達点を返す(DDA)。照準線の描画用。
+   * 壁に当たるまでレイを飛ばし、到達点を返す(DDA)。照準線・弾・敵の視線に使う。
    * dx, dy は正規化済みの方向。
    */
   raycastWall(x: number, y: number, dx: number, dy: number, maxDist: number): { x: number; y: number; hit: boolean } {
