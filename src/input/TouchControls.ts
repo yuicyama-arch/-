@@ -1,6 +1,12 @@
 import Phaser from 'phaser';
 import { CONTROLS } from '../config/balance';
+import { loadSettings } from '../meta/Settings';
 import { VirtualStick } from './VirtualStick';
+
+/** 移動スティックの定位置。固定しない設定では、指を置く目安になる */
+export function moveStickHome(screenHeight: number): { x: number; y: number } {
+  return { x: CONTROLS.stickGuideSideMargin, y: screenHeight - CONTROLS.stickGuideBottomMargin };
+}
 
 /**
  * ゲームロジックが読むだけの入力スナップショット。
@@ -26,7 +32,8 @@ export interface ControlState {
  * デスクトップ確認用に WASD/矢印キーも移動として受け付ける。
  */
 export class TouchControls {
-  readonly left = new VirtualStick({ followBase: CONTROLS.leftStickFollows });
+  private readonly fixedMoveStick = loadSettings().fixedMoveStick;
+  readonly left = new VirtualStick({ followBase: CONTROLS.leftStickFollows && !this.fixedMoveStick });
   readonly right = new VirtualStick({ followBase: CONTROLS.rightStickFollows });
 
   readonly state: ControlState = {
@@ -81,7 +88,9 @@ export class TouchControls {
     const now = performance.now();
     const isLeft = pointer.x < this.scene.scale.width * CONTROLS.leftZoneRatio;
     const stick = isLeft ? this.left : this.right;
-    if (!stick.held) stick.claim(pointer, now);
+    if (stick.held) return;
+    const fixed = isLeft && this.fixedMoveStick;
+    stick.claim(pointer, now, fixed ? moveStickHome(this.scene.scale.height) : undefined);
   }
 
   private onUp(pointer: Phaser.Input.Pointer): void {

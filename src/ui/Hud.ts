@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONTROLS, EXTRACT, FEEL, PLAYER } from '../config/balance';
 import type { Player } from '../entities/Player';
-import type { TouchControls } from '../input/TouchControls';
+import { moveStickHome, type TouchControls } from '../input/TouchControls';
 import type { VirtualStick } from '../input/VirtualStick';
 import type { LootKind } from '../logic/Loot';
 import type { RaidState } from '../logic/RaidState';
@@ -168,7 +168,8 @@ export class Hud {
   private layout(): void {
     const w = this.scene.scale.width;
     const h = this.scene.scale.height;
-    this.leftGuide.setPosition(CONTROLS.stickGuideSideMargin, h - CONTROLS.stickGuideBottomMargin);
+    const home = moveStickHome(h);
+    this.leftGuide.setPosition(home.x, home.y);
     this.rightGuide.setPosition(w - CONTROLS.stickGuideSideMargin, h - CONTROLS.stickGuideBottomMargin);
     this.vignette.setDisplaySize(w, h);
     this.warnVignette.setDisplaySize(w, h);
