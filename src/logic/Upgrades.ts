@@ -46,7 +46,7 @@ export function weaponAt(id: WeaponId, level: number): WeaponDef {
   const spread = 1 - META.spreadPerLevel * steps;
   return {
     ...def,
-    damage: def.damage * (1 + META.damagePerLevel * steps),
+    damage: def.damage * (1 + def.damagePerLevel * steps),
     spreadMin: def.spreadMin * spread,
     spreadMax: def.spreadMax * spread,
     spreadPerShot: def.spreadPerShot * spread,

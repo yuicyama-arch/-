@@ -183,6 +183,8 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   damage: number;
+  /** 1Lvごとに増える威力(元の値に対する割合) */
+  damagePerLevel: number;
   /** 1発あたりのペレット数(ショットガン用) */
   pellets: number;
   /** 連射数/秒 */
@@ -233,6 +235,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'ar_rhino',
     name: 'AR ライノ',
     damage: 12,
+    damagePerLevel: 0.08,
     pellets: 1,
     fireRate: 8,
     magazine: 30,
@@ -262,6 +265,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'smg_hornet',
     name: 'SMG ホーネット',
     damage: 7,
+    damagePerLevel: 0.08,
     pellets: 1,
     fireRate: 13,
     magazine: 35,
@@ -291,6 +295,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'sg_bulldog',
     name: 'SG ブルドッグ',
     damage: 5,
+    damagePerLevel: 0.08,
     pellets: 8,
     fireRate: 1.2,
     magazine: 6,
@@ -320,6 +325,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'dmr_heron',
     name: 'DMR ヘロン',
     damage: 45,
+    // 最大レベルで初めて、ラッシャー(HP 60)を1発で倒せる
+    damagePerLevel: 0.04,
     pellets: 1,
     fireRate: 1.5,
     magazine: 10,
@@ -357,10 +364,9 @@ export const META = {
   /** 武器1つの解放に使う設計図のかけら */
   unlockBlueprints: 5,
   /** Lv1→2、2→3、… の強化に使うスクラップ。段数がそのまま最大レベルを決める */
-  upgradeCosts: [60, 110, 170, 240],
-  /** 1Lvごとに増える威力と、減る拡散(元の値に対する割合) */
-  damagePerLevel: 0.05,
-  spreadPerLevel: 0.05,
+  upgradeCosts: [40, 60, 80, 110, 140, 170, 200, 240, 280],
+  /** 1Lvごとに減る拡散(元の値に対する割合)。増える威力は武器ごとの damagePerLevel */
+  spreadPerLevel: 0.03,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -424,7 +430,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     hp: 60,
     radius: 16,
     patrolSpeed: 75,
-    combatSpeed: 280,
+    combatSpeed: 250,
     searchSpeed: 170,
     turnRate: 720,
     sightRange: 430,
