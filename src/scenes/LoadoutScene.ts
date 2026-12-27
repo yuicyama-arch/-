@@ -1,16 +1,23 @@
 import Phaser from 'phaser';
-import { DEFAULT_WEAPON, WEAPONS, type WeaponDef, type WeaponId } from '../config/balance';
+import { playSfx } from '../audio/sfx';
+import { META, type WeaponDef, type WeaponId } from '../config/balance';
+import { MAX_LEVEL, WEAPON_IDS, nextStep, weaponAt } from '../logic/Upgrades';
+import { advanceWeapon, equipWeapon, loadSave, type SaveData } from '../meta/Save';
 import { safeArea } from '../ui/safeArea';
-import { GUN_TEX } from '../world/Textures';
+import { GUN_TEX, TEX } from '../world/Textures';
 
 export interface RaidStartData {
   weapon: WeaponId;
 }
 
-const IDS = Object.keys(WEAPONS) as WeaponId[];
 const GAP = 10;
-/** 選んだ武器を、アプリを開いている間だけ覚えておくキー */
-const LAST_WEAPON = 'lastWeapon';
+const CARD_TOP = 44;
+/** 下の出撃ボタンに使う高さ */
+const FOOTER = 72;
+/** 強化ボタンの高さ。指で押せる大きさを保つ */
+const ACTION_H = 42;
+
+const CURRENCY_TEX = { scrap: TEX.scrap, blueprint: TEX.blueprint } as const;
 
 const NOTES: Record<WeaponId, string> = {
   ar_rhino: '迷ったらこれ\n距離を選ばない',
@@ -26,9 +33,11 @@ const STATS: { label: string; value: (w: WeaponDef) => number }[] = [
   { label: '射程', value: (w) => w.range },
   { label: '装弾', value: (w) => w.magazine },
 ];
+/** 棒の長さの基準。強化しても、ほかの武器の棒が縮まないように最大レベルで揃える */
+const STAT_MAX = STATS.map(({ value }) => Math.max(...WEAPON_IDS.map((id) => value(weaponAt(id, MAX_LEVEL)))));
 
 /**
- * ロードアウト選択。武器を1つ選んで出撃する。
+ * 倉庫とロードアウト。武器の解放・強化と、出撃する武器の選択を1画面で行う。
  */
 export class LoadoutScene extends Phaser.Scene {
   constructor() {
@@ -36,61 +45,142 @@ export class LoadoutScene extends Phaser.Scene {
   }
 
   create(): void {
-    const { width, height } = this.scale;
     this.cameras.main.setBackgroundColor('#0b0d10');
-    this.text(width / 2, height * 0.08, '武器を選ぶ', 20, '#e6edf3', true);
+    this.render(loadSave());
 
-    const safe = safeArea();
-    const left = Math.max(16, safe.left);
-    const cardW = Math.min(190, (width - left - Math.max(16, safe.right) - GAP * (IDS.length - 1)) / IDS.length);
-    const cardH = height * 0.6;
-    const cy = height * 0.45;
-    const firstX = width / 2 - ((cardW + GAP) * (IDS.length - 1)) / 2;
-
-    let selected: WeaponId = this.registry.get(LAST_WEAPON) ?? DEFAULT_WEAPON;
-    const frames = new Map<WeaponId, Phaser.GameObjects.Rectangle>();
-    const select = (id: WeaponId) => {
-      selected = id;
-      this.registry.set(LAST_WEAPON, id);
-      for (const [key, frame] of frames) {
-        const on = key === id;
-        frame.setFillStyle(on ? 0x2b2718 : 0x1b1f26).setStrokeStyle(on ? 3 : 1, on ? 0xf2b532 : 0x3a414c);
-      }
-    };
-    IDS.forEach((id, i) => {
-      const x = firstX + i * (cardW + GAP);
-      const frame = this.add.rectangle(x, cy, cardW, cardH).setInteractive({ useHandCursor: true });
-      frame.on(Phaser.Input.Events.POINTER_DOWN, () => select(id));
-      frames.set(id, frame);
-      this.card(WEAPONS[id], x, cy - cardH / 2, cardW, cardH);
-    });
-    select(selected);
-
-    const btn = this.add.rectangle(width / 2, height * 0.88, 240, 54, 0xf2b532).setInteractive({ useHandCursor: true });
-    this.text(width / 2, height * 0.88, '出撃', 24, '#0b0d10', true);
-    btn.once(Phaser.Input.Events.POINTER_DOWN, () => {
-      const data: RaidStartData = { weapon: selected };
-      this.scene.start('Raid', data);
-    });
+    const redraw = () => this.render(loadSave());
+    this.scale.on(Phaser.Scale.Events.RESIZE, redraw);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, redraw));
   }
 
-  private card(w: WeaponDef, x: number, top: number, cw: number, ch: number): void {
-    this.text(x, top + ch * 0.1, w.name, 15, '#f2b532', true);
-    // 銃は暗い色なので、明るい台の上に置く
-    this.add.rectangle(x, top + ch * 0.25, cw - 24, 34, 0x77828f);
-    this.add.image(x, top + ch * 0.25, GUN_TEX[w.id]).setScale(2.4);
+  /** 画面全体を描き直す。changed は今解放・強化した武器 */
+  private render(save: SaveData, changed?: WeaponId): void {
+    this.tweens.killAll();
+    this.children.removeAll(true);
+    const { width, height } = this.scale;
+    const safe = safeArea();
+    const left = Math.max(16, safe.left);
+    const right = width - Math.max(16, safe.right);
+    const cardW = Math.min(190, (right - left - GAP * (WEAPON_IDS.length - 1)) / WEAPON_IDS.length);
+    const cardH = height - CARD_TOP - FOOTER;
+    const rowW = cardW * WEAPON_IDS.length + GAP * (WEAPON_IDS.length - 1);
+    const rowLeft = (left + right - rowW) / 2;
+
+    this.text(rowLeft, 24, '武器を選ぶ', 18, '#e6edf3', true).setOrigin(0, 0.5);
+    this.text(rowLeft + 108, 25, `強化1回で 威力+${META.damagePerLevel * 100}% 拡散-${META.spreadPerLevel * 100}%`, 12, '#9aa4b2').setOrigin(0, 0.5);
+    this.amount(rowLeft + rowW, 24, 'blueprint', save.blueprint);
+    this.amount(rowLeft + rowW - 80, 24, 'scrap', save.scrap);
+
+    WEAPON_IDS.forEach((id, i) => this.card(save, id, rowLeft + i * (cardW + GAP) + cardW / 2, cardW, cardH, id === changed));
+
+    const by = height - FOOTER / 2;
+    this.button(width / 2, by, 240, 50, 0xf2b532, () => {
+      const data: RaidStartData = { weapon: save.equipped };
+      this.scene.start('Raid', data);
+    });
+    this.text(width / 2, by, '出撃', 24, '#0b0d10', true);
+    this.button(rowLeft + 50, by, 100, 44, 0x2a2f36, () => this.scene.start('Menu'));
+    this.text(rowLeft + 50, by, 'メニュー', 15, '#e6edf3', true);
+  }
+
+  /** 持っている数を、右端を x に揃えて表示する */
+  private amount(x: number, y: number, currency: keyof typeof CURRENCY_TEX, value: number): void {
+    const label = this.text(x, y, String(value), 17, '#ffffff', true).setOrigin(1, 0.5);
+    this.add.image(x - label.width - 14, y, CURRENCY_TEX[currency]);
+  }
+
+  private card(save: SaveData, id: WeaponId, x: number, cw: number, ch: number, changed: boolean): void {
+    const level = save.weapons[id];
+    const locked = level === 0;
+    const on = id === save.equipped;
+    const def = weaponAt(id, level);
+    const faded = locked ? 0.45 : 1;
+
+    const frame = this.add
+      .rectangle(x, CARD_TOP + ch / 2, cw, ch, on ? 0x2b2718 : 0x1b1f26)
+      .setStrokeStyle(on ? 3 : 1, on ? 0xf2b532 : 0x3a414c)
+      .setInteractive({ useHandCursor: true });
+    frame.on(Phaser.Input.Events.POINTER_DOWN, () => {
+      if (locked) playSfx(this, 'empty');
+      else if (!on) this.render(equipWeapon(id));
+    });
 
     const x0 = x - cw / 2 + 12;
+    const levelText = locked ? '未解放' : level === MAX_LEVEL ? 'MAX' : `Lv${level}`;
+    const levelLabel = this.text(x + cw / 2 - 12, CARD_TOP + 18, levelText, 13, locked ? '#9aa4b2' : '#ffffff', true).setOrigin(1, 0.5);
+    const name = this.text(x0, CARD_TOP + 18, def.name, 14, '#f2b532', true).setOrigin(0, 0.5).setAlpha(faded);
+    // 狭い画面では、レベルに重ならない大きさまで縮める
+    name.setScale(Math.min(1, (cw - 24 - levelLabel.width - 6) / name.width));
+
+    // 残りの高さを、銃・性能・説明に分ける
+    const top = CARD_TOP + 32;
+    const room = ch - 32 - ACTION_H - 12;
+    // 銃は暗い色なので、明るい台の上に置く
+    this.add.rectangle(x, top + room * 0.12, cw - 24, room * 0.21, 0x77828f).setAlpha(faded);
+    const gun = this.add.image(x, top + room * 0.12, GUN_TEX[id]).setScale(2.2).setAlpha(faded);
+
     const barX = x0 + 32;
     const barW = cw - 24 - 32;
+    // 次の強化で伸びる分を、緑で先に見せる
+    const upgraded = locked || level === MAX_LEVEL ? null : weaponAt(id, level + 1);
     STATS.forEach(({ label, value }, i) => {
-      const y = top + ch * (0.42 + i * 0.095);
-      const max = Math.max(...IDS.map((id) => value(WEAPONS[id])));
-      this.text(x0, y, label, 11, '#9aa4b2').setOrigin(0, 0.5);
-      this.add.rectangle(barX, y, barW, 6, 0x0b0d10).setOrigin(0, 0.5);
-      this.add.rectangle(barX, y, barW * (value(w) / max), 6, 0xe6edf3).setOrigin(0, 0.5);
+      const y = top + room * (0.32 + i * 0.105);
+      const bar = (v: number, color: number) =>
+        this.add.rectangle(barX, y, (barW * v) / STAT_MAX[i], 6, color).setOrigin(0, 0.5).setAlpha(faded);
+      this.text(x0, y, label, 11, '#9aa4b2').setOrigin(0, 0.5).setAlpha(faded);
+      bar(STAT_MAX[i], 0x0b0d10);
+      if (upgraded) bar(value(upgraded), 0x5fd08a);
+      bar(value(def), 0xe6edf3);
     });
-    this.text(x, top + ch * 0.88, NOTES[w.id], 11, '#b8c1cc').setAlign('center');
+    this.text(x, top + room * 0.85, NOTES[id], 11, '#b8c1cc').setAlign('center').setAlpha(faded);
+
+    this.action(save, id, x, CARD_TOP + ch - ACTION_H / 2 - 8, cw - 16);
+
+    if (changed) {
+      this.tweens.add({ targets: gun, scale: { from: 3.4, to: 2.2 }, duration: 260, ease: 'Back.easeOut' });
+      const flash = this.add.rectangle(x, CARD_TOP + ch / 2, cw, ch, 0xffffff, 0.5);
+      this.tweens.add({ targets: flash, alpha: 0, duration: 260, onComplete: () => flash.destroy() });
+    }
+  }
+
+  /** カードの下の、解放・強化ボタン */
+  private action(save: SaveData, id: WeaponId, x: number, y: number, w: number): void {
+    const next = nextStep(save, id);
+    if (!next) {
+      this.text(x, y, '最大まで強化済み', 12, '#9aa4b2');
+      return;
+    }
+    const { kind, currency, cost, affordable } = next;
+    const fill = !affordable ? 0x23282f : kind === 'unlock' ? 0x2c5f94 : 0x2f7d4f;
+    const price = kind === 'unlock' ? `${Math.min(save.blueprint, cost)}/${cost}` : String(cost);
+    const parts = [
+      this.text(0, y, kind === 'unlock' ? '解放' : '強化', 15, affordable ? '#ffffff' : '#7d8794', true).setOrigin(0, 0.5),
+      this.add.image(0, y, CURRENCY_TEX[currency]).setOrigin(0, 0.5).setAlpha(affordable ? 1 : 0.6),
+      this.text(0, y, price, 15, affordable ? '#ffffff' : '#ff8a7a', true).setOrigin(0, 0.5),
+    ];
+    const gap = 8;
+    let px = x - (parts.reduce((sum, p) => sum + p.displayWidth, 0) + gap * (parts.length - 1)) / 2;
+    for (const p of parts) {
+      p.setX(px);
+      px += p.displayWidth + gap;
+    }
+
+    const bg = this.button(x, y, w, ACTION_H, fill, () => {
+      const updated = advanceWeapon(id);
+      if (!updated) {
+        // 足りない時は、足りないものを揺らして知らせる
+        playSfx(this, 'empty');
+        this.tweens.add({ targets: parts, x: '+=4', duration: 45, yoyo: true, repeat: 2 });
+        return;
+      }
+      playSfx(this, kind, { detune: kind === 'upgrade' ? (updated.weapons[id] - 2) * 120 : 0 });
+      this.render(updated, id);
+    });
+    this.children.moveBelow(bg, parts[0]);
+  }
+
+  private button(x: number, y: number, w: number, h: number, fill: number, onTap: () => void): Phaser.GameObjects.Rectangle {
+    return this.add.rectangle(x, y, w, h, fill).setInteractive({ useHandCursor: true }).on(Phaser.Input.Events.POINTER_DOWN, onTap);
   }
 
   private text(x: number, y: number, text: string, size: number, color: string, bold = false): Phaser.GameObjects.Text {
