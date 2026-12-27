@@ -77,14 +77,17 @@ g[35][37] = 'E';
 // 初期位置
 g[37][2] = 'P';
 
-// 敵の小隊(タイル座標と人数)。中央ほど人数が多い
+// 敵の小隊(タイル座標と構成)。中央ほど人数が多い。狙撃役は見通しのよい奥に1人で置く
 const squads = [
-  { tx: 9, ty: 25, count: 3 },
-  { tx: 26, ty: 33, count: 3 },
-  { tx: 10, ty: 15, count: 3 },
-  { tx: 18, ty: 24, count: 4 },
-  { tx: 28, ty: 19, count: 4 },
-  { tx: 25, ty: 10, count: 3 },
+  { tx: 9, ty: 25, members: ['grunt', 'grunt', 'grunt'] },
+  { tx: 26, ty: 33, members: ['grunt', 'grunt', 'rusher'] },
+  { tx: 10, ty: 15, members: ['grunt', 'grunt', 'grunt'] },
+  { tx: 18, ty: 24, members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+  { tx: 28, ty: 19, members: ['grunt', 'grunt', 'rusher', 'rusher'] },
+  { tx: 25, ty: 10, members: ['grunt', 'grunt', 'rusher'] },
+  { tx: 12, ty: 8, members: ['marksman'] },
+  { tx: 26, ty: 11, members: ['marksman'] },
+  { tx: 37, ty: 23, members: ['marksman'] },
 ];
 for (const s of squads) {
   if (g[s.ty][s.tx] === '#') throw new Error(`squad at ${s.tx},${s.ty} is inside a wall`);

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { BULLET, FEEL } from '../config/balance';
+import { FEEL } from '../config/balance';
 import type { Bullet } from '../logic/Bullets';
 import { TEX } from '../world/Textures';
 
@@ -11,6 +11,21 @@ const TINT = {
   playerTracer: 0xffe9a8,
   enemyTracer: 0xff6a55,
 } as const;
+
+export interface ShotLook {
+  /** 銃口までの距離(px) */
+  barrel: number;
+  /** 発砲炎の大きさ */
+  flash: number;
+  casing: boolean;
+}
+
+/** 1発の射撃が1体に与えたダメージの表示 */
+interface VolleyPop {
+  volley: number;
+  damage: number;
+  text: Phaser.GameObjects.Text;
+}
 
 /** 使い回す Image の輪。上限に達したら古いものから再利用する */
 class ImageRing {
@@ -47,6 +62,9 @@ export class CombatFx {
   private readonly sparks: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly blood: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly casings: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly slashes: ImageRing;
+  private readonly ring: Phaser.GameObjects.Arc;
+  private readonly volleys = new WeakMap<object, VolleyPop>();
   private shakePx = 0;
 
   constructor(
@@ -55,10 +73,13 @@ export class CombatFx {
   ) {
     this.holes = new ImageRing(scene, layer, TEX.hole, FEEL.bulletHoleMax, 2);
     this.muzzles = new ImageRing(scene, layer, TEX.muzzle, 8, 12);
+    this.slashes = new ImageRing(scene, layer, TEX.slash, 4, 12);
     this.hitMarkers = new ImageRing(scene, layer, TEX.hitMarker, 8, 20);
     this.killMarkers = new ImageRing(scene, layer, TEX.killMarker, 4, 21);
     this.tracers = scene.add.graphics().setDepth(11);
     layer.add(this.tracers);
+    this.ring = scene.add.circle(0, 0, FEEL.pingRadius).setStrokeStyle(5, 0xffb04a).setDepth(3).setVisible(false);
+    layer.add(this.ring);
 
     for (let i = 0; i < 20; i++) {
       const t = scene.add
@@ -108,13 +129,13 @@ export class CombatFx {
     layer.add(this.casings);
   }
 
-  /** 発砲炎と、自機なら薬莢 */
-  shot(x: number, y: number, angle: number, isPlayer: boolean): void {
-    const mx = x + Math.cos(angle) * BULLET.muzzleOffset;
-    const my = y + Math.sin(angle) * BULLET.muzzleOffset;
+  /** 発砲炎と薬莢 */
+  shot(x: number, y: number, angle: number, look: ShotLook): void {
+    const mx = x + Math.cos(angle) * look.barrel;
+    const my = y + Math.sin(angle) * look.barrel;
     const flash = this.muzzles.take(this.scene, mx, my).setOrigin(0, 0.5).setRotation(angle);
     // 毎回少し形を変えて、連射が同じ絵の繰り返しに見えないようにする
-    flash.setScale((isPlayer ? 1 : 0.75) * Phaser.Math.FloatBetween(0.8, 1.2), Phaser.Math.FloatBetween(0.7, 1.15));
+    flash.setScale(look.flash * Phaser.Math.FloatBetween(0.8, 1.2), look.flash * Phaser.Math.FloatBetween(0.7, 1.15));
     this.scene.tweens.add({
       targets: flash,
       alpha: 0,
@@ -123,7 +144,7 @@ export class CombatFx {
       onComplete: () => flash.setVisible(false),
     });
 
-    if (isPlayer) {
+    if (look.casing) {
       // 銃の右側へ排出
       const eject = Phaser.Math.RadToDeg(angle) + 100;
       this.casings.setEmitterAngle({ min: eject - 18, max: eject + 18 });
@@ -144,16 +165,16 @@ export class CombatFx {
     this.spray(this.sparks, x, y, Math.atan2(-dy, -dx), 55, FEEL.wallSparks);
   }
 
-  enemyHit(x: number, y: number, dx: number, dy: number, damage: number): void {
+  enemyHit(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number): void {
     this.spray(this.blood, x, y, Math.atan2(dy, dx), 35, FEEL.bloodSparks);
     this.marker(this.hitMarkers, x, y, TINT.hit, FEEL.hitMarkerMs);
-    this.damageText(x, y, damage, false);
+    this.damageText(target, volley, x, y, damage, false);
   }
 
-  enemyKilled(x: number, y: number, dx: number, dy: number, damage: number): void {
+  enemyKilled(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number): void {
     this.spray(this.blood, x, y, Math.atan2(dy, dx), 60, FEEL.killSparks);
     this.marker(this.hitMarkers, x, y, TINT.kill, FEEL.killMarkerMs);
-    this.damageText(x, y, damage, true);
+    this.damageText(target, volley, x, y, damage, true);
 
     const skull = this.killMarkers.take(this.scene, x, y - 26).setScale(0.2);
     this.scene.tweens.chain({
@@ -168,6 +189,20 @@ export class CombatFx {
 
   playerHit(x: number, y: number, dx: number, dy: number): void {
     this.spray(this.blood, x, y, Math.atan2(dy, dx), 50, FEEL.bloodSparks);
+  }
+
+  /** 近接攻撃の振り */
+  slash(x: number, y: number, angle: number): void {
+    const s = this.slashes.take(this.scene, x + Math.cos(angle) * 12, y + Math.sin(angle) * 12).setRotation(angle);
+    this.scene.tweens.add({ targets: s, alpha: 0, scale: 1.3, duration: FEEL.slashMs, ease: 'Quad.easeOut', onComplete: () => s.setVisible(false) });
+  }
+
+  /** 銃声で居場所が知られた合図 */
+  ping(x: number, y: number): void {
+    const { ring } = this;
+    this.scene.tweens.killTweensOf(ring);
+    ring.setPosition(x, y).setVisible(true).setScale(0.1).setAlpha(0.8);
+    this.scene.tweens.add({ targets: ring, scale: 1, alpha: 0, duration: FEEL.pingMs, ease: 'Quad.easeOut', onComplete: () => ring.setVisible(false) });
   }
 
   /** 敵に発見された合図 */
@@ -201,7 +236,7 @@ export class CombatFx {
       if (!b.active) continue;
       const mine = b.team === 'player';
       // 銃口より手前には描かない
-      const tail = Math.min(mine ? BULLET.playerTracer : BULLET.enemyTracer, b.travelled - BULLET.muzzleOffset);
+      const tail = Math.min(b.tail, b.travelled - b.barrel);
       if (tail <= 0) continue;
       const x0 = b.x - b.dx * tail;
       const y0 = b.y - b.dy * tail;
@@ -232,15 +267,29 @@ export class CombatFx {
     });
   }
 
-  private damageText(x: number, y: number, damage: number, kill: boolean): void {
+  /** 同じ1発(散弾)のダメージは、1つの数字に足し込む */
+  private damageText(target: object, volley: number, x: number, y: number, damage: number, kill: boolean): void {
+    const prev = this.volleys.get(target);
+    const same = prev?.volley === volley ? prev : null;
+    const total = damage + (same?.damage ?? 0);
     // 連射しても重ならないよう左右に散らす
     const ox = Phaser.Math.Between(-16, 16);
-    this.popText(x + ox, y - 14, String(damage), kill ? '#ff6a55' : '#ffffff', kill ? 1.35 : 1, FEEL.damageTextMs);
+    const text = same?.text ?? this.takeText();
+    this.pop(text, x + ox, y - 14, String(total), kill ? '#ff6a55' : '#ffffff', kill ? 1.35 : 1, FEEL.damageTextMs);
+    this.volleys.set(target, { volley, damage: total, text });
   }
 
   private popText(x: number, y: number, text: string, color: string, scale: number, ms: number): void {
+    this.pop(this.takeText(), x, y, text, color, scale, ms);
+  }
+
+  private takeText(): Phaser.GameObjects.Text {
     const t = this.texts[this.nextText];
     this.nextText = (this.nextText + 1) % this.texts.length;
+    return t;
+  }
+
+  private pop(t: Phaser.GameObjects.Text, x: number, y: number, text: string, color: string, scale: number, ms: number): void {
     this.scene.tweens.killTweensOf(t);
     // 文字の描き直しは重いので、変わった時だけ行う
     if (t.text !== text) t.setText(text);

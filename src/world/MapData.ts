@@ -1,4 +1,4 @@
-import { WORLD } from '../config/balance';
+import { WORLD, type EnemyKind } from '../config/balance';
 
 export type TileKind = 'wall' | 'floor' | 'bush' | 'crate' | 'milcrate' | 'extract' | 'spawn';
 
@@ -19,7 +19,7 @@ export interface TilePos {
 
 /** 敵小隊の配置(タイル座標) */
 export interface SquadDef extends TilePos {
-  count: number;
+  members: EnemyKind[];
 }
 
 export interface Rect {

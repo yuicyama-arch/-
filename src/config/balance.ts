@@ -50,9 +50,11 @@ export const CONTROLS = {
   /** 画面のこの比率より左をタップしたら左スティック、右なら右スティック */
   leftZoneRatio: 0.5,
   /** タップ判定: この時間以内に離す */
-  tapMaxMs: 180,
+  tapMaxMs: 220,
   /** タップ判定: 指の移動量がこの距離以内 */
   tapMaxMove: 14,
+  /** タップ射撃: 次の弾を撃てるまで待つ上限。過ぎたら取り消す */
+  tapFireTimeoutMs: 700,
   /** 照準線の最大長(px)。壁に当たればそこで止まる */
   aimLineLength: 420,
   /** 右スティックを離した後も照準線を残す時間 */
@@ -120,8 +122,8 @@ export const EXTRACT = {
   radius: 84,
   /** ゾーンを出た時に進み具合が減る速さ(滞在時に対する倍率) */
   decay: 1.5,
-  /** 滞在開始で1回だけ湧く増援の人数 */
-  waveCount: 5,
+  /** 滞在開始で1回だけ湧く増援 */
+  wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt'] satisfies EnemyKind[] as readonly EnemyKind[],
   /** 増援が湧く場所: 自機からの距離(px) */
   waveMinDist: 300,
   waveMaxDist: 470,
@@ -142,12 +144,14 @@ export interface LootTable {
   blueprintChance: number;
 }
 
-export type LootSource = 'crate' | 'milcrate' | 'grunt';
+export type LootSource = 'crate' | 'milcrate' | EnemyKind;
 
 export const LOOT: Record<LootSource, LootTable> = {
   crate: { scrap: [8, 14], scrapPieces: 2, ammoMags: 1, blueprintChance: 0 },
   milcrate: { scrap: [36, 52], scrapPieces: 5, ammoMags: 1, blueprintChance: 0.6 },
   grunt: { scrap: [3, 6], scrapPieces: 1, ammoMags: 0.4, blueprintChance: 0.04 },
+  rusher: { scrap: [4, 8], scrapPieces: 1, ammoMags: 0.4, blueprintChance: 0.06 },
+  marksman: { scrap: [6, 10], scrapPieces: 2, ammoMags: 0.4, blueprintChance: 0.1 },
 };
 
 export const CRATE = {
@@ -185,9 +189,11 @@ export interface WeaponDef {
   /** 出撃時の予備弾 */
   reserve: number;
   reloadMs: number;
-  /** 1発ずつリロードする(ショットガン) */
+  /** 1発ずつ込める(ショットガン)。reloadMs は空から満タンまでの時間で、途中で撃って中断できる */
   reloadPerShell: boolean;
   range: number;
+  /** 弾速(px/s)。ほぼ即着弾だが弾道は見える速さ */
+  bulletSpeed: number;
   /** 拡散角(度): 初期→最大。弾が散る扇の全幅(照準線を中心に ±半分) */
   spreadMin: number;
   spreadMax: number;
@@ -199,6 +205,15 @@ export interface WeaponDef {
   moveSpeedMul: number;
   /** 発砲で全敵に位置が知られる */
   revealsOnFire: boolean;
+  /** タップ1回(オートエイム)で撃つ発数 */
+  tapShots: number;
+  /** 銃口までの距離(px、自機の中心から)。見た目の銃の長さと弾道の描き始め */
+  barrel: number;
+  /** 発砲時の銃の跳ね(px)と画面揺れ */
+  kick: number;
+  shake: { readonly px: number; readonly ms: number };
+  /** 発砲炎の大きさ(倍率) */
+  flash: number;
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -213,12 +228,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadMs: 1800,
     reloadPerShell: false,
     range: 550,
+    bulletSpeed: 1700,
     spreadMin: 2,
     spreadMax: 8,
     spreadPerShot: 0.9,
     spreadRecovery: 18,
     moveSpeedMul: 1.0,
     revealsOnFire: false,
+    tapShots: 4,
+    barrel: 24,
+    kick: 4,
+    shake: { px: 1.4, ms: 60 },
+    flash: 1,
   },
   smg_hornet: {
     id: 'smg_hornet',
@@ -231,12 +252,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadMs: 1500,
     reloadPerShell: false,
     range: 380,
+    bulletSpeed: 1700,
     spreadMin: 4,
     spreadMax: 12,
     spreadPerShot: 0.8,
     spreadRecovery: 24,
     moveSpeedMul: 1.1,
     revealsOnFire: false,
+    tapShots: 6,
+    barrel: 20,
+    kick: 3,
+    shake: { px: 1.1, ms: 50 },
+    flash: 0.85,
   },
   sg_bulldog: {
     id: 'sg_bulldog',
@@ -249,12 +276,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadMs: 2500,
     reloadPerShell: true,
     range: 260,
+    bulletSpeed: 1700,
     spreadMin: 12,
     spreadMax: 12,
     spreadPerShot: 0,
     spreadRecovery: 0,
     moveSpeedMul: 1.0,
     revealsOnFire: false,
+    tapShots: 1,
+    barrel: 25,
+    kick: 9,
+    shake: { px: 5, ms: 120 },
+    flash: 1.7,
   },
   dmr_heron: {
     id: 'dmr_heron',
@@ -267,12 +300,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadMs: 2000,
     reloadPerShell: false,
     range: 800,
+    bulletSpeed: 3000,
     spreadMin: 0.5,
     spreadMax: 0.5,
     spreadPerShot: 0,
     spreadRecovery: 0,
     moveSpeedMul: 1.0,
     revealsOnFire: true,
+    tapShots: 1,
+    barrel: 32,
+    kick: 8,
+    shake: { px: 4, ms: 110 },
+    flash: 1.45,
   },
 };
 
@@ -283,25 +322,109 @@ export const DEFAULT_WEAPON: WeaponId = 'ar_rhino';
 // 弾
 // ---------------------------------------------------------------------------
 export const BULLET = {
-  /** 自機の弾速(px/s)。ほぼ即着弾だが弾道は見える速さ */
-  playerSpeed: 1700,
   /** 弾の太さ(px)。敵の当たり判定に足され、大きいほど当てやすい */
   playerRadius: 5,
   /** 敵弾の太さ(px)。小さいほど避けやすい */
   enemyRadius: 2,
-  /** 銃口までの距離(px)。弾道と発砲炎の描画開始位置 */
-  muzzleOffset: 22,
   /** 弾道の尾の長さ(px) */
   playerTracer: 46,
   enemyTracer: 16,
+  sniperTracer: 110,
+  /** 敵の銃口までの距離(px、敵の中心から) */
+  enemyBarrel: 22,
 } as const;
 
 // ---------------------------------------------------------------------------
 // 敵
 // ---------------------------------------------------------------------------
+export type EnemyKind = 'grunt' | 'rusher' | 'marksman';
+
+export interface EnemyDef {
+  hp: number;
+  radius: number;
+  patrolSpeed: number;
+  combatSpeed: number;
+  searchSpeed: number;
+  /** 旋回速度(度/s) */
+  turnRate: number;
+  /** 視界の距離(px)と角度(度、扇の全幅) */
+  sightRange: number;
+  sightAngle: number;
+  /** 交戦中に見失う距離 */
+  loseRange: number;
+  /** 発見してから交戦に入るまで */
+  reactionMs: number;
+  /** 巡回する範囲(持ち場からの距離 px) */
+  patrolRadius: number;
+  /** 被弾時に押される速さ(px/s) */
+  hitPush: number;
+}
+
+export const ENEMIES: Record<EnemyKind, EnemyDef> = {
+  grunt: {
+    hp: 40,
+    radius: 14,
+    patrolSpeed: 60,
+    combatSpeed: 125,
+    searchSpeed: 110,
+    turnRate: 420,
+    sightRange: 430,
+    sightAngle: 130,
+    loseRange: 560,
+    reactionMs: 420,
+    patrolRadius: 170,
+    hitPush: 130,
+  },
+  rusher: {
+    hp: 60,
+    radius: 16,
+    patrolSpeed: 75,
+    combatSpeed: 280,
+    searchSpeed: 170,
+    turnRate: 720,
+    sightRange: 430,
+    sightAngle: 130,
+    loseRange: 600,
+    reactionMs: 500,
+    patrolRadius: 170,
+    hitPush: 90,
+  },
+  marksman: {
+    hp: 30,
+    radius: 13,
+    patrolSpeed: 45,
+    combatSpeed: 90,
+    searchSpeed: 80,
+    turnRate: 300,
+    sightRange: 690,
+    sightAngle: 150,
+    loseRange: 780,
+    reactionMs: 450,
+    patrolRadius: 60,
+    hitPush: 150,
+  },
+};
+
+/** 敵の種類によらない行動 */
+export const ENEMY_AI = {
+  /** この距離なら背後でも気づく */
+  senseRange: 90,
+  /** 見えなくなってから捜索に移るまで */
+  loseSightMs: 500,
+  /** 見失った地点を見回す時間と旋回速度(度/s) */
+  searchLookMs: 2600,
+  searchTurnRate: 105,
+  /** 巡回の合間に立ち止まる時間 */
+  patrolWaitMinMs: 700,
+  patrolWaitMaxMs: 2200,
+  /** 経路を引き直す間隔 */
+  repathMs: 500,
+  /** 被弾で押された勢いの減衰(1秒で e^-x) */
+  hitPushDecay: 12,
+} as const;
+
+/** グラント: 距離を保って撃つ */
 export const GRUNT = {
-  hp: 40,
-  radius: 14,
   damage: 8,
   /** 射程(px) */
   range: 400,
@@ -315,47 +438,45 @@ export const GRUNT = {
   /** 連射と連射の間(この範囲でランダム) */
   burstPauseMinMs: 1000,
   burstPauseMaxMs: 1700,
-
-  patrolSpeed: 60,
-  combatSpeed: 125,
-  searchSpeed: 110,
-  /** 旋回速度(度/s) */
-  turnRate: 420,
   /** 交戦時に保つ距離(px) */
   keepMin: 190,
   keepMax: 310,
-  /** 横移動の向きを変える間隔 */
+  /** 横移動の向きを変える間隔と、前後移動に対する強さ */
   strafeMinMs: 700,
   strafeMaxMs: 1500,
-  /** 前後移動に対する横移動の強さ */
   strafeWeight: 0.6,
+} as const;
 
-  /** 視界の距離(px)と角度(度、扇の全幅) */
-  sightRange: 430,
-  sightAngle: 130,
-  /** この距離なら背後でも気づく */
-  senseRange: 90,
-  /** 交戦中に見失う距離 */
-  loseRange: 560,
-  /** 発見してから交戦に入るまで */
-  reactionMs: 420,
-  /** 見えなくなってから捜索に移るまで */
-  loseSightMs: 500,
-  /** 見失った地点を見回す時間 */
-  searchLookMs: 2600,
-  /** 見回す時の旋回速度(度/s) */
-  searchTurnRate: 105,
+/** ラッシャー: 突進して殴る */
+export const RUSHER = {
+  damage: 25,
+  /** 体の縁からこの距離(px)に入ったら振りかぶる */
+  reach: 16,
+  /** 振りかぶりの時間。この間に離れれば避けられる */
+  windupMs: 260,
+  /** 振りかぶり中に踏み込む速さ(px/s)。向きは振りかぶった時点で固定 */
+  lungeSpeed: 120,
+  /** 振り終わりに当たる距離の余裕(px) */
+  hitSlack: 14,
+  /** 殴った後に立ち止まる時間。反撃の隙 */
+  recoverMs: 750,
+} as const;
 
-  /** 巡回: 持ち場からの距離と待ち時間 */
-  patrolRadius: 170,
-  patrolWaitMinMs: 700,
-  patrolWaitMaxMs: 2200,
-  /** 経路を引き直す間隔 */
-  repathMs: 500,
-
-  /** 被弾時に押される速さ(px/s)と減衰(1秒で e^-x) */
-  hitPush: 130,
-  hitPushDecay: 12,
+/** マークスマン: 予告線を出してから狙撃する */
+export const MARKSMAN = {
+  damage: 30,
+  range: 700,
+  bulletSpeed: 1500,
+  /** 予告線を出してから撃つまで */
+  aimMs: 1200,
+  /** 撃つ直前のこの時間は狙いを固定する。ここで動けば避けられる */
+  lockMs: 260,
+  /** 次に狙い始めるまで */
+  cooldownMs: 1500,
+  /** 予告中に見失っても、この時間までは狙い続ける */
+  holdUnseenMs: 350,
+  /** この距離(px)より近づかれたら下がる */
+  keepMin: 240,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -366,13 +487,11 @@ export const FEEL = {
   hitStopKillMs: 40,
 
   /** 画面揺れ: 強さ(px)と長さ */
-  shakeFire: { px: 1.4, ms: 60 },
   shakeKill: { px: 5, ms: 130 },
   shakeHurt: { px: 9, ms: 190 },
   shakeDeath: { px: 14, ms: 420 },
 
-  /** 自機の銃の跳ね(px)と戻る速さ(1秒で e^-x) */
-  gunKick: 4,
+  /** 自機の銃の跳ねが戻る速さ(1秒で e^-x) */
   gunKickDecay: 22,
 
   muzzleFlashMs: 45,
@@ -386,6 +505,13 @@ export const FEEL = {
   corpseDistance: 95,
   corpseSpin: 300,
   corpseMs: 420,
+
+  /** 近接の予告で膨らむ量(1 で2倍)と、振った跡の表示時間 */
+  windupSwell: 0.35,
+  slashMs: 160,
+  /** 居場所が知られた時に広がる輪の半径(px)と時間 */
+  pingRadius: 420,
+  pingMs: 520,
 
   /** 残り時間の警告で画面の縁が点滅する濃さと、1往復の時間 */
   warningAlpha: 0.5,
@@ -410,7 +536,15 @@ export const FEEL = {
 // ---------------------------------------------------------------------------
 export const SOUND = {
   shotAr: 0.5,
+  shotSmg: 0.42,
+  shotSg: 0.8,
+  shotDmr: 0.75,
   shotEnemy: 0.42,
+  shotSniper: 0.8,
+  laser: 0.4,
+  rusherCry: 0.6,
+  melee: 0.6,
+  shell: 0.4,
   hit: 0.5,
   kill: 0.75,
   wall: 0.16,
@@ -429,6 +563,8 @@ export const SOUND = {
   count: 0.25,
   /** この距離(px)で敵の銃声が聞こえなくなる */
   hearRange: 900,
+  /** 同じ音を重ねない間隔。散弾が一斉に当たった時の音割れを防ぐ */
+  minGapMs: 18,
   /** 連射が単調にならないよう音程をばらつかせる幅(セント) */
   detune: 90,
 } as const;

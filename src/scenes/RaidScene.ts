@@ -1,16 +1,17 @@
 import Phaser from 'phaser';
-import { createLoop, playSfx } from '../audio/sfx';
-import { BULLET, CAMERA, CONTROLS, EXTRACT, FEEL, GRUNT, PLAYER, RAID, SOUND, WEAPONS, WORLD } from '../config/balance';
+import { createLoop, playSfx, SHOT_SFX } from '../audio/sfx';
+import { BULLET, CAMERA, CONTROLS, EXTRACT, FEEL, GRUNT, MARKSMAN, PLAYER, RAID, RUSHER, SOUND, WEAPONS, WORLD } from '../config/balance';
 import mapJson from '../data/map01.json';
-import { Grunt } from '../entities/Grunt';
+import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { CombatFx } from '../fx/CombatFx';
 import { TouchControls, type ControlState } from '../input/TouchControls';
 import { BulletSystem, type Bullet } from '../logic/Bullets';
-import type { PlayerView } from '../logic/GruntBrain';
+import type { PlayerView } from '../logic/EnemyBrain';
 import { rollLoot, type LootDrop } from '../logic/Loot';
 import { NavGrid } from '../logic/NavGrid';
 import { RaidState, type Outcome } from '../logic/RaidState';
+import { TapFire } from '../logic/TapFire';
 import { commitRun } from '../meta/Save';
 import { drawArc, Hud } from '../ui/Hud';
 import { LootField, type Crate } from '../world/LootField';
@@ -26,6 +27,14 @@ const EXIT_CONFIRM_MS = 2000;
 /** 増援は配置済みの小隊と混ざらない番号を使う */
 const WAVE_SQUAD = -1;
 
+/** 1フレームの間に、1体の敵へ当たった弾の合計 */
+interface Hit {
+  bullet: Bullet;
+  damage: number;
+  x: number;
+  y: number;
+}
+
 export class RaidScene extends Phaser.Scene {
   private map!: MapData;
   private nav!: NavGrid;
@@ -38,18 +47,24 @@ export class RaidScene extends Phaser.Scene {
   private worldLayer!: Phaser.GameObjects.Layer;
   private uiLayer!: Phaser.GameObjects.Layer;
   private player!: Player;
-  private grunts: Grunt[] = [];
-  private gruntGroup!: Phaser.Physics.Arcade.Group;
-  private bullets!: BulletSystem<Player | Grunt>;
+  private enemies: Enemy[] = [];
+  private enemyGroup!: Phaser.Physics.Arcade.Group;
+  private bullets!: BulletSystem<Player | Enemy>;
   /** 弾が当たる相手(自機+生きている敵) */
-  private targets: (Player | Grunt)[] = [];
+  private targets: (Player | Enemy)[] = [];
   private readonly playerView: PlayerView = { x: 0, y: 0, hidden: false };
   private controls!: TouchControls;
   private fx!: CombatFx;
   private hud!: Hud;
   private aimLine!: Phaser.GameObjects.Graphics;
   private bars!: Phaser.GameObjects.Graphics;
+  private lasers!: Phaser.GameObjects.Graphics;
   private aimLineHideAt = 0;
+  /** 最後に狙った方向(ラジアン) */
+  private aimAngle = 0;
+  private tapFire = new TapFire<Enemy>();
+  private volley = 0;
+  private readonly hits = new Map<Enemy, Hit>();
   private hitStopMs = 0;
   /** 結果を倉庫に反映済み */
   private committed = false;
@@ -63,6 +78,8 @@ export class RaidScene extends Phaser.Scene {
     this.hitStopMs = 0;
     this.committed = false;
     this.aimLineHideAt = 0;
+    this.tapFire = new TapFire();
+    this.hits.clear();
     this.cameras.main.setBackgroundColor('#0b0d10');
     this.worldLayer = this.add.layer();
     this.uiLayer = this.add.layer();
@@ -75,23 +92,24 @@ export class RaidScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
     const spawn = this.map.tileCenter(this.map.spawn);
     this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, WEAPONS[data.weapon]);
-    this.spawnGrunts();
+    this.spawnEnemies();
     // 倒して破棄した敵が衝突判定から自動で外れるよう、グループにまとめる
-    this.gruntGroup = this.physics.add.group(this.grunts);
+    this.enemyGroup = this.physics.add.group(this.enemies);
     this.physics.add.collider(this.player, walls);
-    this.physics.add.collider(this.gruntGroup, walls);
-    this.physics.add.collider(this.gruntGroup, this.gruntGroup);
-    this.physics.add.collider(this.player, this.gruntGroup);
+    this.physics.add.collider(this.enemyGroup, walls);
+    this.physics.add.collider(this.enemyGroup, this.enemyGroup);
+    this.physics.add.collider(this.player, this.enemyGroup);
 
-    this.targets = [this.player, ...this.grunts];
-    this.bullets = new BulletSystem<Player | Grunt>(this.map, {
+    this.targets = [this.player, ...this.enemies];
+    this.bullets = new BulletSystem<Player | Enemy>(this.map, {
       onWall: (b, x, y) => this.onBulletWall(b, x, y),
       onHit: (b, target, x, y) => this.onBulletHit(b, target, x, y),
     });
 
     this.aimLine = this.add.graphics().setDepth(9);
+    this.lasers = this.add.graphics().setDepth(7.5);
     this.bars = this.add.graphics().setDepth(15);
-    this.worldLayer.add([this.aimLine, this.bars]);
+    this.worldLayer.add([this.aimLine, this.lasers, this.bars]);
     this.fx = new CombatFx(this, this.worldLayer);
 
     this.loot = new LootField(this, this.worldLayer, this.map, {
@@ -135,12 +153,12 @@ export class RaidScene extends Phaser.Scene {
     this.worldLayer.cameraFilter |= uiCam.id;
   }
 
-  private spawnGrunts(): void {
-    this.grunts = [];
+  private spawnEnemies(): void {
+    this.enemies = [];
     this.map.squads.forEach((squad, index) => {
-      for (const p of this.openTilesNear(squad.tx, squad.ty, squad.count)) {
-        this.grunts.push(new Grunt(this, this.worldLayer, p.x, p.y, index, this.map, this.nav));
-      }
+      this.openTilesNear(squad.tx, squad.ty, squad.members.length).forEach((p, i) => {
+        this.enemies.push(new Enemy(this, this.worldLayer, squad.members[i], p.x, p.y, index, this.map, this.nav));
+      });
     });
   }
 
@@ -249,7 +267,9 @@ export class RaidScene extends Phaser.Scene {
     this.controls.update();
     this.hud.update(time);
     const c = this.controls.state;
-    if (c.aiming) this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
+    if (c.aimTap && this.player.alive && !this.raid.outcome) {
+      this.tapFire.start(this.nearestTarget(), this.player.weapon.def.tapShots);
+    }
 
     if (this.hitStopMs > 0) {
       this.hitStopMs -= delta;
@@ -262,7 +282,8 @@ export class RaidScene extends Phaser.Scene {
     const dt = Math.min(delta, MAX_STEP_MS);
     // 決着がついた後は操作を受け付けず、演出だけ続ける
     if (this.player.alive && !this.raid.outcome) {
-      this.player.applyControls(c);
+      const autoAim = this.stepAim(time, dt, c);
+      this.player.applyControls(c, autoAim);
       this.player.setInBush(this.map.isBushAt(this.player.x, this.player.y));
       this.player.tick(dt);
       this.stepWeapon(dt, c);
@@ -270,8 +291,49 @@ export class RaidScene extends Phaser.Scene {
       this.loot.step(dt, this.player.x, this.player.y);
       this.stepRaid(dt);
     }
-    this.stepGrunts(dt);
+    this.stepEnemies(dt);
     this.bullets.step(dt, this.targets);
+    this.resolveHits();
+  }
+
+  /** 照準の向きを決める。タップ射撃中なら狙う方向を返す */
+  private stepAim(time: number, dt: number, c: ControlState): number | null {
+    const { tapFire, player } = this;
+    if (c.aiming) {
+      tapFire.cancel();
+      this.aimAngle = Math.atan2(c.aimY, c.aimX);
+      this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
+      return null;
+    }
+    tapFire.step(dt);
+    if (!tapFire.active) return null;
+    const { target } = tapFire;
+    this.aimAngle = target ? this.leadAngle(target) : player.facing;
+    this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
+    return this.aimAngle;
+  }
+
+  /** 弾が届くまでに相手が動く分を見越した方向 */
+  private leadAngle(e: Enemy): number {
+    const { x, y, weapon } = this.player;
+    const seconds = Math.hypot(e.x - x, e.y - y) / weapon.def.bulletSpeed;
+    return Math.atan2(e.y + e.body.velocity.y * seconds - y, e.x + e.body.velocity.x * seconds - x);
+  }
+
+  /** 画面に見えていて、射程内で、壁に遮られていない最寄りの敵 */
+  private nearestTarget(): Enemy | null {
+    const { x, y, weapon } = this.player;
+    const view = this.cameras.main.worldView;
+    let best: Enemy | null = null;
+    let bestDist = weapon.def.range;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - x, e.y - y) - e.hitRadius;
+      if (d < bestDist && view.contains(e.x, e.y) && this.map.hasLineOfSight(x, y, e.x, e.y)) {
+        best = e;
+        bestDist = d;
+      }
+    }
+    return best;
   }
 
   private stepRaid(dt: number): void {
@@ -310,15 +372,15 @@ export class RaidScene extends Phaser.Scene {
   private callWave(): void {
     this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
     playSfx(this, 'alarm', { detune: 200 });
-    for (const p of this.waveSpots()) {
-      const g = new Grunt(this, this.worldLayer, p.x, p.y, WAVE_SQUAD, this.map, this.nav);
-      this.grunts.push(g);
+    this.waveSpots().forEach((p, i) => {
+      const g = new Enemy(this, this.worldLayer, EXTRACT.wave[i], p.x, p.y, WAVE_SQUAD, this.map, this.nav);
+      this.enemies.push(g);
       this.targets.push(g);
-      this.gruntGroup.add(g);
+      this.enemyGroup.add(g);
       g.brain.facing = Math.atan2(this.player.y - p.y, this.player.x - p.x);
       g.brain.alertTo(this.player.x, this.player.y);
       this.fx.arrival(p.x, p.y);
-    }
+    });
   }
 
   /** 自機から適度に離れ、歩いて来られる床を選ぶ。撃ち合いになるよう見通せる場所を優先する */
@@ -338,7 +400,7 @@ export class RaidScene extends Phaser.Scene {
 
     const picked: { x: number; y: number }[] = [];
     for (const s of spots) {
-      if (picked.length === EXTRACT.waveCount) break;
+      if (picked.length === EXTRACT.wave.length) break;
       const spaced = picked.every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing);
       // 経路探索は重いので、実際に使う候補だけ調べる
       if (spaced && this.nav.findPath(s, this.player).length > 0) picked.push(s);
@@ -373,73 +435,114 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private stepWeapon(dt: number, c: ControlState): void {
+    const { weapon } = this.player;
+    const r = weapon.step(dt, c.firing || this.tapFire.active);
+    for (let i = 0; i < r.shots; i++) this.playerShoot();
+    this.tapFire.onShots(r.shots);
+
+    if (r.dryFire) {
+      this.tapFire.cancel();
+      playSfx(this, 'empty');
+      this.hud.showBanner('弾切れ 敵か箱から補充', '#ff6a55', 700);
+    }
+    if (r.reloadStarted) playSfx(this, 'reloadStart');
+    if (r.shellLoaded) playSfx(this, 'shell');
+    if (r.reloadFinished) playSfx(this, 'reloadEnd');
+  }
+
+  private playerShoot(): void {
     const p = this.player;
-    const r = p.weapon.step(dt, c.firing);
-    for (let i = 0; i < r.shots; i++) {
-      const { def } = p.weapon;
-      const angle = p.facing + p.weapon.nextShotOffset(Math.random);
+    const { weapon } = p;
+    const { def } = weapon;
+    this.volley++;
+    for (let i = 0; i < def.pellets; i++) {
+      const angle = p.facing + weapon.aimOffset(i, Math.random);
       this.bullets.spawn({
         team: 'player',
         x: p.x,
         y: p.y,
         dx: Math.cos(angle),
         dy: Math.sin(angle),
-        speed: BULLET.playerSpeed,
+        speed: def.bulletSpeed,
         radius: BULLET.playerRadius,
         damage: def.damage,
         range: def.range,
+        volley: this.volley,
+        barrel: def.barrel,
+        tail: BULLET.playerTracer,
       });
-      p.onFired();
-      this.fx.shot(p.x, p.y, p.facing, true);
-      this.fx.shake(FEEL.shakeFire);
-      playSfx(this, 'shotAr');
     }
-    if (r.dryFire) {
-      playSfx(this, 'empty');
-      this.hud.showBanner('弾切れ 敵か箱から補充', '#ff6a55', 700);
+    weapon.recoil();
+    p.onFired();
+    this.fx.shot(p.x, p.y, p.facing, { barrel: def.barrel, flash: def.flash, casing: true });
+    this.fx.shake(def.shake);
+    playSfx(this, SHOT_SFX[def.id]);
+
+    if (def.revealsOnFire) {
+      this.fx.ping(p.x, p.y);
+      for (const e of this.enemies) e.brain.alertTo(p.x, p.y);
     }
-    if (r.reloadStarted) playSfx(this, 'reloadStart');
-    if (r.reloadFinished) playSfx(this, 'reloadEnd');
   }
 
-  private stepGrunts(dt: number): void {
+  private stepEnemies(dt: number): void {
     const view = this.playerView;
     view.x = this.player.x;
     view.y = this.player.y;
     view.hidden = !this.player.alive || this.raid.outcome !== null || this.player.concealed;
 
-    for (const g of this.grunts) {
-      const intent = g.step(dt, view);
+    for (const e of this.enemies) {
+      const intent = e.step(dt, view);
       if (intent.spotted) {
-        this.fx.spotted(g.x, g.y);
-        this.alertSquad(g);
+        this.fx.spotted(e.x, e.y);
+        this.alertSquad(e);
       }
-      if (intent.shoot) this.gruntShoot(g);
+      const gain = this.nearness(e.x, e.y);
+      switch (intent.action) {
+        case 'shoot':
+          this.enemyShoot(e, intent.angle);
+          break;
+        case 'aim':
+          playSfx(this, 'laser', { gain, detune: 0 });
+          break;
+        case 'charge':
+          playSfx(this, 'rusherCry', { gain });
+          break;
+        case 'swing':
+        case 'melee':
+          this.fx.slash(e.x, e.y, intent.angle);
+          playSfx(this, 'melee', { gain });
+          if (intent.action === 'melee') {
+            this.hurtPlayer(RUSHER.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
+          }
+          break;
+      }
     }
   }
 
-  private gruntShoot(g: Grunt): void {
-    const p = this.player;
-    const half = (GRUNT.spread * Math.PI) / 360;
-    const angle = Math.atan2(p.y - g.y, p.x - g.x) + (Math.random() * 2 - 1) * half;
+  private enemyShoot(e: Enemy, angle: number): void {
+    const sniper = e.kind === 'marksman';
+    const gun = sniper ? MARKSMAN : GRUNT;
     this.bullets.spawn({
       team: 'enemy',
-      x: g.x,
-      y: g.y,
+      x: e.x,
+      y: e.y,
       dx: Math.cos(angle),
       dy: Math.sin(angle),
-      speed: GRUNT.bulletSpeed,
+      speed: gun.bulletSpeed,
       radius: BULLET.enemyRadius,
-      damage: GRUNT.damage,
-      range: GRUNT.range,
+      damage: gun.damage,
+      range: gun.range,
+      volley: 0,
+      barrel: BULLET.enemyBarrel,
+      tail: sniper ? BULLET.sniperTracer : BULLET.enemyTracer,
     });
-    this.fx.shot(g.x, g.y, angle, false);
-    playSfx(this, 'shotEnemy', { gain: this.nearness(g.x, g.y) });
+    this.fx.shot(e.x, e.y, angle, { barrel: BULLET.enemyBarrel, flash: sniper ? 1.2 : 0.75, casing: false });
+    playSfx(this, sniper ? 'shotSniper' : 'shotEnemy', { gain: this.nearness(e.x, e.y) });
   }
 
   /** 発見者と同じ小隊に、自機の位置を伝える */
-  private alertSquad(from: Grunt): void {
-    for (const g of this.grunts) {
+  private alertSquad(from: Enemy): void {
+    for (const g of this.enemies) {
       if (g.squad === from.squad) g.brain.alertTo(this.player.x, this.player.y);
     }
   }
@@ -449,41 +552,52 @@ export class RaidScene extends Phaser.Scene {
     playSfx(this, 'wall', { gain: this.nearness(x, y) });
   }
 
-  private onBulletHit(b: Bullet, target: Player | Grunt, x: number, y: number): void {
+  private onBulletHit(b: Bullet, target: Player | Enemy, x: number, y: number): void {
     if (target instanceof Player) {
-      this.hurtPlayer(b, x, y);
+      this.hurtPlayer(b.damage, x, y, b.dx, b.dy);
       return;
     }
     target.takeDamage(b.damage, b.dx, b.dy);
-    if (!target.alive) {
-      this.killGrunt(target, b, x, y);
-      return;
-    }
-    this.fx.enemyHit(x, y, b.dx, b.dy, b.damage);
-    playSfx(this, 'hit');
-    this.alertSquad(target);
+    const hit = this.hits.get(target);
+    if (hit) hit.damage += b.damage;
+    else this.hits.set(target, { bullet: b, damage: b.damage, x, y });
   }
 
-  private killGrunt(g: Grunt, b: Bullet, x: number, y: number): void {
+  /** 同じフレームに当たった弾をまとめて、敵1体につき1回だけ演出する(散弾で音や数字が重ならないように) */
+  private resolveHits(): void {
+    for (const [e, hit] of this.hits) {
+      if (!e.alive) {
+        this.killEnemy(e, hit);
+        continue;
+      }
+      const { bullet: b, x, y, damage } = hit;
+      this.fx.enemyHit(e, b.volley, x, y, b.dx, b.dy, damage);
+      playSfx(this, 'hit');
+      this.alertSquad(e);
+    }
+    this.hits.clear();
+  }
+
+  private killEnemy(e: Enemy, { bullet: b, x, y, damage }: Hit): void {
     this.raid.kills++;
-    this.alertSquad(g);
-    this.grunts = this.grunts.filter((o) => o !== g);
-    this.targets = [this.player, ...this.grunts];
-    this.fx.enemyKilled(x, y, b.dx, b.dy, b.damage);
+    this.alertSquad(e);
+    this.enemies = this.enemies.filter((o) => o !== e);
+    this.targets = [this.player, ...this.enemies];
+    this.fx.enemyKilled(e, b.volley, x, y, b.dx, b.dy, damage);
     this.fx.shake(FEEL.shakeKill);
     this.hud.setCounter('kills', this.raid.kills);
-    this.loot.scatter(g.x, g.y, rollLoot('grunt', this.player.weapon.def.magazine, Math.random));
+    this.loot.scatter(e.x, e.y, rollLoot(e.kind, this.player.weapon.def.magazine, Math.random));
     playSfx(this, 'kill');
-    g.die(b.dx, b.dy);
+    e.die(b.dx, b.dy);
     this.hitStopMs = FEEL.hitStopKillMs;
     this.physics.world.pause();
   }
 
-  private hurtPlayer(b: Bullet, x: number, y: number): void {
-    // 脱出が決まった後に飛んできた弾では倒れない
-    if (this.raid.outcome) return;
-    this.player.takeDamage(b.damage);
-    this.fx.playerHit(x, y, b.dx, b.dy);
+  private hurtPlayer(damage: number, x: number, y: number, dx: number, dy: number): void {
+    // 脱出が決まった後の攻撃や、同じフレームの追い打ちでは倒れない
+    if (this.raid.outcome || !this.player.alive) return;
+    this.player.takeDamage(damage);
+    this.fx.playerHit(x, y, dx, dy);
     this.hud.flashHurt();
     playSfx(this, 'hurt');
     if (this.player.alive) {
@@ -517,6 +631,7 @@ export class RaidScene extends Phaser.Scene {
   private drawOverlays(time: number): void {
     this.player.syncGun();
     this.drawAimLine(time);
+    this.drawLasers(time);
     this.drawZone(time);
     this.fx.drawBullets(this.bullets.bullets);
     this.drawBars();
@@ -537,34 +652,52 @@ export class RaidScene extends Phaser.Scene {
     g.clear();
     if (time > this.aimLineHideAt || !this.player.alive) return;
 
-    const { x, y, facing, weapon } = this.player;
-    const { aimX, aimY } = this.controls.state;
-    const hit = this.map.raycastWall(x, y, aimX, aimY, CONTROLS.aimLineLength);
+    const { x, y, weapon } = this.player;
+    const { aimAngle } = this;
+    const hit = this.map.raycastWall(x, y, Math.cos(aimAngle), Math.sin(aimAngle), CONTROLS.aimLineLength);
 
     // 反動で広がった拡散の幅。連射で開き、離すと閉じる
     const half = (weapon.spread * Math.PI) / 360;
     g.lineStyle(1.5, 0xffffff, 0.28);
-    for (const a of [facing - half, facing + half]) {
+    for (const a of [aimAngle - half, aimAngle + half]) {
       const dx = Math.cos(a);
       const dy = Math.sin(a);
       const end = this.map.raycastWall(x, y, dx, dy, CONTROLS.aimLineLength);
-      g.lineBetween(x + dx * BULLET.muzzleOffset, y + dy * BULLET.muzzleOffset, end.x, end.y);
+      g.lineBetween(x + dx * weapon.def.barrel, y + dy * weapon.def.barrel, end.x, end.y);
     }
 
     g.lineStyle(2, 0xffffff, 0.9).lineBetween(x, y, hit.x, hit.y);
     if (hit.hit) g.fillStyle(0xffffff, 0.9).fillCircle(hit.x, hit.y, 3);
+
+    // タップ射撃で狙っている相手
+    const { target } = this.tapFire;
+    if (target) g.lineStyle(3, 0xffd84a, 0.95).strokeCircle(target.x, target.y, target.hitRadius + 9);
+  }
+
+  /** 狙撃の予告線。発砲が近いほど太く濃くなり、狙いが固定されると白く点滅する */
+  private drawLasers(time: number): void {
+    const g = this.lasers;
+    g.clear();
+    for (const e of this.enemies) {
+      const { laser } = e.brain;
+      if (!laser) continue;
+      const end = this.map.raycastWall(e.x, e.y, Math.cos(laser.angle), Math.sin(laser.angle), MARKSMAN.range);
+      const blink = laser.locked && Math.floor(time / 45) % 2 === 0;
+      g.lineStyle(1.5 + laser.progress * 2.5, blink ? 0xffffff : 0xff3b30, 0.35 + laser.progress * 0.6);
+      g.lineBetween(e.x, e.y, end.x, end.y);
+    }
   }
 
   /** 傷ついた敵の体力と、箱・リロードの進み具合 */
   private drawBars(): void {
     const g = this.bars;
     g.clear();
-    for (const e of this.grunts) {
-      if (e.hp >= GRUNT.hp) continue;
+    for (const e of this.enemies) {
+      if (e.hp >= e.def.hp) continue;
       const x = e.x - 16;
-      const y = e.y - GRUNT.radius - 12;
+      const y = e.y - e.def.radius - 12;
       g.fillStyle(0x000000, 0.6).fillRect(x - 1, y - 1, 34, 6);
-      g.fillStyle(0xff6a55).fillRect(x, y, 32 * (e.hp / GRUNT.hp), 4);
+      g.fillStyle(0xff6a55).fillRect(x, y, 32 * (e.hp / e.def.hp), 4);
     }
     for (const c of this.loot.crates) {
       if (c.progress > 0) drawArc(g, c.x, c.y, 32, c.progress, 0xf2d15a, 5);

@@ -15,6 +15,11 @@ export interface Bullet {
   damage: number;
   range: number;
   travelled: number;
+  /** 同じ1発から出た弾に共通の番号。散弾のダメージ表示をまとめるのに使う */
+  volley: number;
+  /** 描画用: 銃口までの距離と、弾道の尾の長さ(px) */
+  barrel: number;
+  tail: number;
 }
 
 /** 弾が当たる相手 */

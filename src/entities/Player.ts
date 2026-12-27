@@ -3,10 +3,7 @@ import { FEEL, PLAYER, STEALTH, type WeaponDef } from '../config/balance';
 import type { ControlState } from '../input/TouchControls';
 import type { BulletTarget } from '../logic/Bullets';
 import { Weapon } from '../logic/Weapon';
-import { TEX } from '../world/Textures';
-
-/** 銃を持つ位置(本体中心からの距離 px) */
-const GUN_OFFSET = 13;
+import { GUN_TEX, TEX } from '../world/Textures';
 
 /**
  * プレイヤー。移動・向き・体力・茂みステルスを扱う。
@@ -43,7 +40,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     this.body.setCollideWorldBounds(true);
     this.setDepth(10);
 
-    this.gun = scene.add.image(x, y, TEX.gun).setDepth(10.5);
+    this.gun = scene.add.image(x, y, GUN_TEX[weapon.id]).setOrigin(1, 0.5).setDepth(10.5);
     layer.add(this.gun);
   }
 
@@ -56,13 +53,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     return this.inBush && this.revealMs <= 0;
   }
 
-  /** 入力を速度と向きに反映する */
-  applyControls(c: ControlState): void {
+  /** 入力を速度と向きに反映する。autoAim はタップ射撃で狙っている方向 */
+  applyControls(c: ControlState, autoAim: number | null): void {
     const speed = PLAYER.speed * this.weapon.def.moveSpeedMul * c.moveMag;
     this.body.setVelocity(c.moveX * speed, c.moveY * speed);
 
     if (c.aiming) {
       this.facing = Math.atan2(c.aimY, c.aimX);
+    } else if (autoAim !== null) {
+      this.facing = autoAim;
     } else if (c.moveMag > 0) {
       this.facing = Math.atan2(c.moveY, c.moveX);
     }
@@ -82,7 +81,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   onFired(): void {
     this.calmMs = 0;
     this.revealMs = STEALTH.revealOnFireMs;
-    this.kick = FEEL.gunKick;
+    this.kick = this.weapon.def.kick;
   }
 
   takeDamage(amount: number): void {
@@ -99,7 +98,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
 
   /** 物理の移動が反映された後に呼び、銃を本体に追従させる */
   syncGun(): void {
-    const d = GUN_OFFSET - this.kick;
+    const d = this.weapon.def.barrel - this.kick;
     this.gun
       .setPosition(this.x + Math.cos(this.facing) * d, this.y + Math.sin(this.facing) * d)
       .setRotation(this.facing)

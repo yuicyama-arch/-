@@ -32,6 +32,11 @@ export class VirtualStick {
     return this.pointer !== null;
   }
 
+  /** まだタップかもしれない(離すまで射撃を待つ)。大きく動かせば即座に false になる */
+  maybeTap(now: number): boolean {
+    return this.held && this.maxMove <= CONTROLS.tapMaxMove && now - this.downTime <= CONTROLS.tapMaxMs;
+  }
+
   private downTime = 0;
   private downX = 0;
   private downY = 0;
