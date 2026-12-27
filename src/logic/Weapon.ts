@@ -1,5 +1,16 @@
 import type { WeaponDef } from '../config/balance';
 
+/** 引き金の状態 */
+export interface WeaponInput {
+  /** 狙って撃っている */
+  firing: boolean;
+  /** オートエイムで撃とうとしている。ためを待たずに撃つ */
+  autoFire: boolean;
+  /** 撃たずにためている(離した時に autoFire になる) */
+  holding: boolean;
+  moving: boolean;
+}
+
 /** step の結果。描画・音・弾の生成は呼び出し側で行う */
 export interface WeaponStep {
   /** このフレームで撃つ発数 */
@@ -76,7 +87,9 @@ export class Weapon {
     this.reloadRequested = true;
   }
 
-  step(dtMs: number, trigger: boolean, moving = false): WeaponStep {
+  step(dtMs: number, input: WeaponInput): WeaponStep {
+    const { autoFire, holding, moving } = input;
+    const trigger = input.firing || autoFire;
     const r = this.result;
     r.shots = 0;
     r.power = 1;
@@ -94,20 +107,29 @@ export class Weapon {
     const interval = 1000 / this.def.fireRate;
     if (trigger && loaded) {
       // 余りを次に持ち越し、フレームレートに関係なく連射数を一定に保つ
-      while (this.cooldownMs <= 0 && this.ammo > 0 && this.charged(dtMs, moving, r)) {
+      while (this.cooldownMs <= 0 && this.ammo > 0 && (autoFire || this.charged(dtMs, moving, r))) {
+        if (autoFire) {
+          r.power = this.powerNow(moving);
+          this.chargedMs = 0;
+        }
         this.cooldownMs += interval;
         this.ammo--;
         r.shots++;
       }
     } else {
-      if (this.charging && loaded) {
-        // ため切る前に離した。操作が無視されたように感じないよう、弱い弾を出す
-        r.power = this.def.chargeMinPower + (1 - this.def.chargeMinPower) * this.chargeProgress;
-        this.cooldownMs = interval;
-        this.ammo--;
-        r.shots = 1;
+      if (holding) {
+        r.chargeStarted = !this.charging && moving;
+        this.chargedMs += dtMs;
+      } else if (!trigger) {
+        if (this.charging && loaded) {
+          // ため切る前に離した。操作が無視されたように感じないよう、弱い弾を出す
+          r.power = this.powerNow(moving);
+          this.cooldownMs = interval;
+          this.ammo--;
+          r.shots = 1;
+        }
+        this.chargedMs = 0;
       }
-      this.chargedMs = 0;
       this.cooldownMs = Math.max(0, this.cooldownMs);
       this.spread = Math.max(this.def.spreadMin, this.spread - (this.def.spreadRecovery * dtMs) / 1000);
     }
@@ -135,6 +157,11 @@ export class Weapon {
   /** 1発撃った反動で拡散を広げる */
   recoil(): void {
     this.spread = Math.min(this.def.spreadMax, this.spread + this.def.spreadPerShot);
+  }
+
+  /** いま撃った時の威力(倍率) */
+  private powerNow(moving: boolean): number {
+    return moving && this.chargedMs < this.def.chargeMs ? this.def.quickPower : 1;
   }
 
   /** 撃てる状態か。ためが要る武器では、移動中にためを進める */

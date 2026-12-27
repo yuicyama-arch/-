@@ -133,6 +133,52 @@ export class MapData {
     return rects;
   }
 
+  /**
+   * 円が壁と重ならない位置まで押し出す(p を書き換える)。重なっていたら true。
+   * 角で2枚の壁に触れることがあるので、深く重なった壁から順に直す
+   */
+  pushOutOfWalls(p: { x: number; y: number }, radius: number): boolean {
+    const ts = this.tileSize;
+    let moved = false;
+    for (let pass = 0; pass < 4; pass++) {
+      let depth = 0.01;
+      let nx = 0;
+      let ny = 0;
+      for (let ty = Math.floor((p.y - radius) / ts); ty <= Math.floor((p.y + radius) / ts); ty++) {
+        for (let tx = Math.floor((p.x - radius) / ts); tx <= Math.floor((p.x + radius) / ts); tx++) {
+          if (!this.isWall(tx, ty)) continue;
+          const dx = p.x - Math.max(tx * ts, Math.min(p.x, (tx + 1) * ts));
+          const dy = p.y - Math.max(ty * ts, Math.min(p.y, (ty + 1) * ts));
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0) {
+            if (radius - dist > depth) {
+              depth = radius - dist;
+              nx = dx / dist;
+              ny = dy / dist;
+            }
+            continue;
+          }
+          // 中心まで壁に入っている。壁でない側のうち、いちばん近い面から出す
+          let exit = Infinity;
+          for (const [sx, sy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+            if (this.isWall(tx + sx, ty + sy)) continue;
+            const toFace = sx !== 0 ? (sx > 0 ? (tx + 1) * ts - p.x : p.x - tx * ts) : sy > 0 ? (ty + 1) * ts - p.y : p.y - ty * ts;
+            if (toFace >= exit) continue;
+            exit = toFace;
+            depth = radius + toFace;
+            nx = sx;
+            ny = sy;
+          }
+        }
+      }
+      if (nx === 0 && ny === 0) break;
+      p.x += nx * depth;
+      p.y += ny * depth;
+      moved = true;
+    }
+    return moved;
+  }
+
   /** 2点の間に壁がないか */
   hasLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
     const dx = x1 - x0;
