@@ -47,10 +47,13 @@ export class VirtualStick {
 
   constructor(private readonly opts: StickOptions) {}
 
-  claim(pointer: Phaser.Input.Pointer, now: number): void {
+  /** base を省略すると、指を置いた場所が中心になる */
+  claim(pointer: Phaser.Input.Pointer, now: number, base: { x: number; y: number } = pointer): void {
     this.pointer = pointer;
-    this.baseX = this.knobX = this.downX = pointer.x;
-    this.baseY = this.knobY = this.downY = pointer.y;
+    this.baseX = this.knobX = base.x;
+    this.baseY = this.knobY = base.y;
+    this.downX = pointer.x;
+    this.downY = pointer.y;
     this.downTime = now;
     this.maxMove = 0;
     this.dirX = this.dirY = 0;

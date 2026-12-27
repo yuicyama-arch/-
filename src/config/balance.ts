@@ -205,6 +205,8 @@ export interface WeaponDef {
   moveSpeedMul: number;
   /** 発砲で全敵に位置が知られる */
   revealsOnFire: boolean;
+  /** 弾が敵を貫通する(壁では止まる) */
+  pierces: boolean;
   /** タップ1回(オートエイム)で撃つ発数 */
   tapShots: number;
   /** 銃口までの距離(px、自機の中心から)。見た目の銃の長さと弾道の描き始め */
@@ -235,6 +237,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadRecovery: 18,
     moveSpeedMul: 1.0,
     revealsOnFire: false,
+    pierces: false,
     tapShots: 4,
     barrel: 24,
     kick: 4,
@@ -259,6 +262,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadRecovery: 24,
     moveSpeedMul: 1.1,
     revealsOnFire: false,
+    pierces: false,
     tapShots: 6,
     barrel: 20,
     kick: 3,
@@ -283,6 +287,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadRecovery: 0,
     moveSpeedMul: 1.0,
     revealsOnFire: false,
+    pierces: false,
     tapShots: 1,
     barrel: 25,
     kick: 9,
@@ -294,7 +299,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     name: 'DMR ヘロン',
     damage: 45,
     pellets: 1,
-    fireRate: 2,
+    fireRate: 1.5,
     magazine: 10,
     reserve: 40,
     reloadMs: 2000,
@@ -307,6 +312,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadRecovery: 0,
     moveSpeedMul: 1.0,
     revealsOnFire: true,
+    pierces: true,
     tapShots: 1,
     barrel: 32,
     kick: 8,
