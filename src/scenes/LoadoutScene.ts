@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { playSfx } from '../audio/sfx';
-import { META, type WeaponDef, type WeaponId } from '../config/balance';
+import { META, WEAPONS, type WeaponDef, type WeaponId } from '../config/balance';
 import { MAX_LEVEL, WEAPON_IDS, nextStep, weaponAt } from '../logic/Upgrades';
 import { advanceWeapon, equipWeapon, loadSave, type SaveData } from '../meta/Save';
 import { safeArea } from '../ui/safeArea';
@@ -36,6 +36,8 @@ const STATS: { label: string; value: (w: WeaponDef) => number }[] = [
 /** 棒の長さの基準。強化しても、ほかの武器の棒が縮まないように最大レベルで揃える */
 const STAT_MAX = STATS.map(({ value }) => Math.max(...WEAPON_IDS.map((id) => value(weaponAt(id, MAX_LEVEL)))));
 
+const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
+
 /**
  * 倉庫とロードアウト。武器の解放・強化と、出撃する武器の選択を1画面で行う。
  */
@@ -67,7 +69,8 @@ export class LoadoutScene extends Phaser.Scene {
     const rowLeft = (left + right - rowW) / 2;
 
     this.text(rowLeft, 24, '武器を選ぶ', 18, '#e6edf3', true).setOrigin(0, 0.5);
-    this.text(rowLeft + 108, 25, `強化1回で 威力+${META.damagePerLevel * 100}% 拡散-${META.spreadPerLevel * 100}%`, 12, '#9aa4b2').setOrigin(0, 0.5);
+    const { name, damagePerLevel } = WEAPONS[save.equipped];
+    this.text(rowLeft + 108, 25, `${name} の強化: 1Lvで 威力+${percent(damagePerLevel)} 拡散-${percent(META.spreadPerLevel)}`, 12, '#9aa4b2').setOrigin(0, 0.5);
     this.amount(rowLeft + rowW, 24, 'blueprint', save.blueprint);
     this.amount(rowLeft + rowW - 80, 24, 'scrap', save.scrap);
 
