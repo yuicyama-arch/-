@@ -62,8 +62,7 @@ export class Hud {
   private readonly player: Player;
   private vignette: Phaser.GameObjects.Image;
   private fpsText: Phaser.GameObjects.Text;
-  private hintText: Phaser.GameObjects.Text;
-  private hintShownUntil: number;
+  private guideText: Phaser.GameObjects.Text;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -145,19 +144,20 @@ export class Hud {
     this.reserveText = text(12, '#b8c1cc').setOrigin(0.5);
     this.reloadLabel = text(10, '#b8c1cc').setOrigin(0.5).setText('リロード');
 
-    this.hintText = scene.add
-      .text(0, 0, '物資を集めて、緑の脱出ゾーンへ\n右側を軽くタップで、近くの敵を自動で狙う', {
+    this.guideText = scene.add
+      .text(0, 0, '', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '15px',
+        fontSize: '16px',
+        fontStyle: 'bold',
         align: 'center',
         color: '#e6edf3',
-        backgroundColor: '#00000066',
+        backgroundColor: '#000000aa',
         padding: { x: 12, y: 6 },
       })
       .setDepth(5)
-      .setOrigin(0.5, 0);
-    layer.add(this.hintText);
-    this.hintShownUntil = scene.time.now + 4000;
+      .setOrigin(0.5, 0)
+      .setVisible(false);
+    layer.add(this.guideText);
 
     this.layout();
     scene.scale.on(Phaser.Scale.Events.RESIZE, this.layout, this);
@@ -189,9 +189,10 @@ export class Hud {
     }
 
     this.timerText.setPosition(w / 2, 6);
-    this.hintText.setPosition(w / 2, 44);
-    this.banner.setPosition(w / 2, h * 0.21);
-    this.extractText.setPosition(w / 2, h * 0.3);
+    this.guideText.setPosition(w / 2, 44);
+    const below = this.guideText.visible ? 44 + this.guideText.height + 20 : 0;
+    this.banner.setPosition(w / 2, Math.max(h * 0.21, below));
+    this.extractText.setPosition(w / 2, this.banner.y + h * 0.09);
     this.minimap.setPosition(this.minimapLeft(), MARGIN);
 
     const { x: bx, y: by } = this.controls.position('reload');
@@ -271,17 +272,22 @@ export class Hud {
     });
   }
 
-  update(time: number): void {
+  /** 画面上部の案内を差し替える。出したままになる */
+  setGuide(message: string): void {
+    this.scene.tweens.killTweensOf(this.guideText);
+    this.guideText.setText(message).setVisible(true).setScale(1.2);
+    this.scene.tweens.add({ targets: this.guideText, scale: 1, duration: 180, ease: 'Quad.easeOut' });
+    // お知らせと重ならないよう、案内の下へずらす
+    this.layout();
+  }
+
+  update(): void {
     this.drawStick(this.controls.left, this.leftBase, this.leftKnob, this.leftGuide);
     this.drawStick(this.controls.right, this.rightBase, this.rightKnob, this.rightGuide);
     this.drawHp();
     this.drawAmmo();
     this.drawRaid();
     this.fpsText.setText(`${Math.round(this.scene.game.loop.actualFps)} fps`);
-    if (this.hintShownUntil > 0 && time > this.hintShownUntil) {
-      this.hintShownUntil = 0;
-      this.scene.tweens.add({ targets: this.hintText, alpha: 0, duration: 400, onComplete: () => this.hintText.setVisible(false) });
-    }
   }
 
   private drawRaid(): void {

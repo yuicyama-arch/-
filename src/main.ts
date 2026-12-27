@@ -40,5 +40,18 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 const game = new Phaser.Game(config);
+
+// Phaser は、画面を回した時に1つ前の向きの大きさのまま止まることがある(3.90 で確認)。
+// 実際の表示の大きさと食い違っていたら、合わせ直す
+const parent = document.getElementById('game');
+if (parent) {
+  new ResizeObserver(() => {
+    const { scale } = game;
+    if (!game.isBooted || (scale.width === parent.clientWidth && scale.height === parent.clientHeight)) return;
+    scale.getParentBounds();
+    scale.refresh();
+  }).observe(parent);
+}
+
 // 開発サーバーでだけ、ブラウザのコンソールから状態を確認できるようにする
 if (import.meta.env.DEV) Object.assign(window, { game });

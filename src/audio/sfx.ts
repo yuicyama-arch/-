@@ -35,6 +35,8 @@ export const SFX = {
   count: 'sfx_count',
   upgrade: 'sfx_upgrade',
   unlock: 'sfx_unlock',
+  tap: 'sfx_tap',
+  deploy: 'sfx_deploy',
 } as const;
 
 export type SfxName = keyof typeof SFX;
@@ -204,8 +206,10 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
     seconds: 0.24,
     make: (rate) => {
       const thud = sweep(rate, 170, 46, 20);
-      const slap = filteredNoise(rate, () => 1100);
-      return (t) => thud(t) * Math.exp(-t * 15) + slap(t) * 1.8 * Math.exp(-t * 38);
+      // 低音だけではスマホのスピーカーで聞こえないので、中音の打撃を重ねる
+      const smack = sweep(rate, 760, 300, 24);
+      const slap = filteredNoise(rate, () => 2400);
+      return (t) => thud(t) * 0.7 * Math.exp(-t * 15) + smack(t) * 0.55 * Math.exp(-t * 20) + slap(t) * 1.6 * Math.exp(-t * 34);
     },
   },
   reloadStart: {
@@ -262,12 +266,18 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
     seconds: 0.62,
     make: (rate) => {
       const lub = sweep(rate, 95, 42, 22);
-      return (t) => lub(t < 0.17 ? t : t - 0.17) * (Math.exp(-t * 17) + (t < 0.17 ? 0 : 0.7 * Math.exp(-(t - 0.17) * 19))) * 1.3;
+      // 低音だけではスマホのスピーカーで聞こえないので、300Hz 前後の打音を重ねる
+      const beat = (u: number) =>
+        u < 0 ? 0 : lub(u) * 0.7 * Math.exp(-u * 17) + (Math.sin(TAU * 310 * u) + Math.sin(TAU * 465 * u) * 0.5) * 0.6 * Math.min(1, u * 300) * Math.exp(-u * 32);
+      return (t) => beat(t) + beat(t - 0.17) * 0.7;
     },
   },
   count: { seconds: 0.05, make: () => mix(0.6, tone(0, 1500, 80)) },
   // 強化: 金具を締める音のあとに、短く上がる
   upgrade: { seconds: 0.42, make: () => mix(0.5, click(0, 1900), click(0.07, 2400), tone(0.12, 659, 12), tone(0.19, 988, 10)) },
+  tap: { seconds: 0.05, make: () => mix(0.6, click(0, 1300)) },
+  // 出撃: 銃を構える2つの金属音
+  deploy: { seconds: 0.3, make: () => mix(0.8, click(0, 1000), click(0.02, 1700), click(0.13, 1300), click(0.15, 2300)) },
   unlock: {
     seconds: 0.85,
     make: () => mix(0.45, click(0, 1200), tone(0.05, 440, 8), tone(0.14, 659, 7), tone(0.23, 880, 6), tone(0.33, 1319, 5)),
@@ -294,6 +304,30 @@ export function generateSfx(scene: Phaser.Scene): void {
     }
     scene.cache.audio.add(key, buffer);
   }
+}
+
+/**
+ * 銃声や爆ぜる音が重なった時に、音が割れないようにする。
+ * 小さい音には手を加えず、大きすぎる分だけを丸める。遅延は増えない。
+ */
+export function softenPeaks(scene: Phaser.Scene): void {
+  if (!(scene.sound instanceof Phaser.Sound.WebAudioSoundManager)) return;
+  const { context: ctx, masterVolumeNode: master } = scene.sound;
+  // WaveShaper は ±1 の範囲しか受け取れないので、いったん縮めてから通す
+  const range = 4;
+  const knee = SOUND.softClipFrom;
+  const curve = new Float32Array(4097);
+  for (let i = 0; i < curve.length; i++) {
+    const v = ((i / (curve.length - 1)) * 2 - 1) * range;
+    const over = Math.abs(v) - knee;
+    curve[i] = over <= 0 ? v : Math.sign(v) * (knee + (1 - knee) * Math.tanh(over / (1 - knee)));
+  }
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = curve;
+  const shrink = ctx.createGain();
+  shrink.gain.value = 1 / range;
+  master.disconnect();
+  master.connect(shrink).connect(shaper).connect(ctx.destination);
 }
 
 export interface PlayOptions {

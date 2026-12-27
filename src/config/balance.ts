@@ -124,8 +124,6 @@ export const EXTRACT = {
   radius: 84,
   /** ゾーンを出た時に進み具合が減る速さ(滞在時に対する倍率) */
   decay: 1.5,
-  /** 滞在開始で1回だけ湧く増援 */
-  wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt'] satisfies EnemyKind[] as readonly EnemyKind[],
   /** 増援が湧く場所: 自機からの距離(px) */
   waveMinDist: 300,
   waveMaxDist: 470,
@@ -535,18 +533,114 @@ export const MARKSMAN = {
 // ---------------------------------------------------------------------------
 export type SpotArea = 'center' | 'outer' | 'sniper';
 
-/** 敵の編成。中央ほど人数が多く、突進役も混ざる */
-export const SQUADS: readonly { area: SpotArea; members: readonly EnemyKind[] }[] = [
-  { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-  { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
-  { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
-  { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
-  { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
-  { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
-  { area: 'sniper', members: ['marksman'] },
-  { area: 'sniper', members: ['marksman'] },
-  { area: 'sniper', members: ['marksman'] },
+export interface Squad {
+  area: SpotArea;
+  members: readonly EnemyKind[];
+}
+
+/** 難易度の1段階 */
+export interface Difficulty {
+  /** 通算のラン回数がこれ以上になると、この段階になる */
+  fromRuns: number;
+  /** 敵の編成。中央ほど人数が多く、突進役も混ざる */
+  squads: readonly Squad[];
+  /** 脱出を始めた時に1回だけ湧く増援 */
+  wave: readonly EnemyKind[];
+}
+
+/** 難易度曲線。易しい順に並べる */
+export const DIFFICULTY: readonly Difficulty[] = [
+  {
+    fromRuns: 0,
+    squads: [
+      { area: 'center', members: ['grunt', 'grunt', 'grunt'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt'] },
+      { area: 'sniper', members: ['marksman'] },
+    ],
+    wave: ['grunt', 'rusher', 'grunt'],
+  },
+  {
+    fromRuns: 3,
+    squads: [
+      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+    ],
+    wave: ['grunt', 'rusher', 'grunt', 'grunt'],
+  },
+  {
+    fromRuns: 8,
+    squads: [
+      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+    ],
+    wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt'],
+  },
+  {
+    fromRuns: 16,
+    squads: [
+      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+    ],
+    wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt', 'grunt'],
+  },
+  {
+    fromRuns: 28,
+    squads: [
+      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
+      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+      { area: 'sniper', members: ['marksman'] },
+    ],
+    wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt', 'rusher', 'grunt'],
+  },
 ];
+
+/** 初回チュートリアル(場所は map01.json の tutorial) */
+export const TUTORIAL = {
+  enemies: ['grunt'] satisfies EnemyKind[] as readonly EnemyKind[],
+  wave: ['grunt', 'grunt'] satisfies EnemyKind[] as readonly EnemyKind[],
+  /** この距離(px)動いたら、移動の案内を終える */
+  movePx: 100,
+  /** 受けるダメージの倍率 */
+  damageTaken: 0.5,
+  /** 初めて終えた時のスクラップ。最初の強化がすぐできる量 */
+  reward: 40,
+  /** 行き先を示す矢印: 自機からの距離(px)と、これより近い相手には出さない距離 */
+  arrowOffset: 52,
+  arrowHideWithin: 110,
+} as const;
 
 export const SETUP = {
   /** 開始位置と脱出ゾーンの最短距離(px)。近すぎると漁らずに終わる */
@@ -650,10 +744,14 @@ export const SOUND = {
   count: 0.25,
   upgrade: 0.55,
   unlock: 0.65,
+  tap: 0.8,
+  deploy: 0.6,
   /** この距離(px)で敵の銃声が聞こえなくなる */
   hearRange: 900,
   /** 同じ音を重ねない間隔。散弾が一斉に当たった時の音割れを防ぐ */
   minGapMs: 18,
+  /** 全体の音量がこれを超えた分だけ、割れないように丸める(1 が上限) */
+  softClipFrom: 0.6,
   /** 連射が単調にならないよう音程をばらつかせる幅(セント) */
   detune: 90,
 } as const;
