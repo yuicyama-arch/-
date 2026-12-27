@@ -60,7 +60,7 @@ export class CombatFx {
     this.tracers = scene.add.graphics().setDepth(11);
     layer.add(this.tracers);
 
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 20; i++) {
       const t = scene.add
         .text(0, 0, '', {
           fontFamily: 'system-ui, sans-serif',
@@ -173,6 +173,17 @@ export class CombatFx {
   /** 敵に発見された合図 */
   spotted(x: number, y: number): void {
     this.popText(x, y - 26, '!', '#ffd84a', 1.3, 700);
+  }
+
+  /** 物資を拾った時の「+12」 */
+  collected(x: number, y: number, label: string, color: string): void {
+    this.popText(x + Phaser.Math.Between(-14, 14), y - 24, label, color, 0.85, 700);
+  }
+
+  /** 増援が現れる場所の印 */
+  arrival(x: number, y: number): void {
+    this.spray(this.blood, x, y, 0, 180, FEEL.killSparks);
+    this.popText(x, y - 26, '!', '#ff6a55', 1.4, 900);
   }
 
   shake(s: { px: number; ms: number }): void {

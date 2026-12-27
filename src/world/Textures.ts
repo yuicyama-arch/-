@@ -17,6 +17,11 @@ export const TEX = {
   hitMarker: 'fx_hit_marker',
   killMarker: 'fx_kill_marker',
   vignette: 'fx_vignette',
+  crate: 'crate',
+  milcrate: 'milcrate',
+  scrap: 'loot_scrap',
+  ammo: 'loot_ammo',
+  blueprint: 'loot_blueprint',
   knob: 'stick_knob',
   base: 'stick_base',
 } as const;
@@ -157,6 +162,43 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.generateTexture(TEX.killMarker, 32, 30);
   g.clear();
 
+  // --- 木箱 ---
+  g.fillStyle(0x0f1216, 0.5).fillRect(3, 4, 36, 36);
+  g.fillStyle(0x6b4a2a).fillRect(0, 0, 36, 36);
+  g.fillStyle(0x9a6c3d).fillRect(3, 3, 30, 30);
+  g.lineStyle(3, 0x6b4a2a).lineBetween(4, 4, 32, 32).lineBetween(32, 4, 4, 32);
+  g.generateTexture(TEX.crate, 40, 40);
+  g.clear();
+
+  // --- 軍用箱(木箱より大きく、星印) ---
+  g.fillStyle(0x0f1216, 0.5).fillRect(3, 4, 52, 36);
+  g.fillStyle(0x2f4a35).fillRect(0, 0, 52, 36);
+  g.fillStyle(0x4d7553).fillRect(3, 3, 46, 30);
+  g.fillStyle(0x2f4a35).fillRect(3, 16, 46, 3);
+  g.fillStyle(0xf2d15a).fillCircle(26, 17, 7);
+  g.fillStyle(0x4d7553).fillCircle(26, 17, 3);
+  g.generateTexture(TEX.milcrate, 56, 40);
+  g.clear();
+
+  // --- 物資 ---
+  // スクラップ(ナット)
+  g.fillStyle(0xf2b532).fillPoints(hexagon(10, 10, 9), true);
+  g.fillStyle(0x7a5510).fillCircle(10, 10, 4);
+  g.generateTexture(TEX.scrap, 20, 20);
+  g.clear();
+  // 弾薬
+  for (const x of [2, 8, 14]) {
+    g.fillStyle(0xd9a441).fillRect(x, 7, 4, 11);
+    g.fillStyle(0xf4e3b8).fillTriangle(x, 7, x + 4, 7, x + 2, 1);
+  }
+  g.generateTexture(TEX.ammo, 20, 20);
+  g.clear();
+  // 設計図のかけら
+  g.fillStyle(0x3f8fe0).fillPoints([new Phaser.Geom.Point(2, 2), new Phaser.Geom.Point(18, 2), new Phaser.Geom.Point(18, 13), new Phaser.Geom.Point(12, 18), new Phaser.Geom.Point(2, 18)], true);
+  g.lineStyle(1.5, 0xd6ebff).strokeRect(5, 5, 7, 6).lineBetween(5, 14, 11, 14);
+  g.generateTexture(TEX.blueprint, 20, 20);
+  g.clear();
+
   // --- スティック ---
   g.fillStyle(0xffffff, 0.08);
   g.fillCircle(80, 80, 78);
@@ -183,4 +225,8 @@ export function generateTextures(scene: Phaser.Scene): void {
     ctx.fillRect(0, 0, 128, 128);
     vignette.refresh();
   }
+}
+
+function hexagon(cx: number, cy: number, r: number): Phaser.Geom.Point[] {
+  return Array.from({ length: 6 }, (_, i) => new Phaser.Geom.Point(cx + r * Math.cos((i * Math.PI) / 3), cy + r * Math.sin((i * Math.PI) / 3)));
 }

@@ -1,14 +1,38 @@
 import Phaser from 'phaser';
-import { CONTROLS, FEEL, PLAYER } from '../config/balance';
+import { CONTROLS, EXTRACT, FEEL, PLAYER } from '../config/balance';
 import type { Player } from '../entities/Player';
 import type { TouchControls } from '../input/TouchControls';
 import type { VirtualStick } from '../input/VirtualStick';
+import type { LootKind } from '../logic/Loot';
+import type { RaidState } from '../logic/RaidState';
+import type { MapData } from '../world/MapData';
 import { TEX } from '../world/Textures';
+import { safeArea } from './safeArea';
 
-const HP_BAR = { x: 12, y: 12, w: 170, h: 12 } as const;
+const HP_BAR = { w: 170, h: 12 } as const;
+/** 画面の端からの余白 */
+const MARGIN = 12;
+const MINIMAP_SIZE = 84;
+const MINIMAP_TEX = 'minimap';
+
+export interface HudContext {
+  controls: TouchControls;
+  player: Player;
+  raid: RaidState;
+  map: MapData;
+  /** 有効な脱出ゾーンの中心 */
+  zone: { x: number; y: number };
+}
+
+/** アイコンと数字の組(撃破数・拾った物資) */
+interface Counter {
+  icon: Phaser.GameObjects.Image;
+  text: Phaser.GameObjects.Text;
+  scale: number;
+}
 
 /**
- * 画面固定の UI(スティック、体力、残弾、リロードボタン、被弾の赤い縁)。
+ * 画面固定の UI(スティック、体力、残弾、残り時間、物資、ミニマップなど)。
  * 揺れない専用カメラに映るレイヤーへ置く。
  */
 export class Hud {
@@ -20,12 +44,21 @@ export class Hud {
   private rightGuide: Phaser.GameObjects.Image;
   private hpBar: Phaser.GameObjects.Graphics;
   private hpShown = -1;
-  private killIcon: Phaser.GameObjects.Image;
-  private killText: Phaser.GameObjects.Text;
+  private counters: Record<'kills' | 'scrap' | 'blueprint', Counter>;
+  private timerText: Phaser.GameObjects.Text;
+  private banner: Phaser.GameObjects.Text;
+  private extractText: Phaser.GameObjects.Text;
+  private warnVignette: Phaser.GameObjects.Image;
+  private minimap: Phaser.GameObjects.Image;
+  private mapSelf: Phaser.GameObjects.Arc;
+  private mapZone: Phaser.GameObjects.Arc;
   private reloadBtn: Phaser.GameObjects.Image;
   private reloadRing: Phaser.GameObjects.Graphics;
   private ammoText: Phaser.GameObjects.Text;
-  private ammoLabel: Phaser.GameObjects.Text;
+  private reserveText: Phaser.GameObjects.Text;
+  private reloadLabel: Phaser.GameObjects.Text;
+  private readonly controls: TouchControls;
+  private readonly player: Player;
   private vignette: Phaser.GameObjects.Image;
   private fpsText: Phaser.GameObjects.Text;
   private hintText: Phaser.GameObjects.Text;
@@ -34,9 +67,11 @@ export class Hud {
   constructor(
     private readonly scene: Phaser.Scene,
     layer: Phaser.GameObjects.Layer,
-    private readonly controls: TouchControls,
-    private readonly player: Player,
+    private readonly ctx: HudContext,
   ) {
+    const { player, map } = ctx;
+    this.controls = ctx.controls;
+    this.player = player;
     const text = (size: number, color: string, bold = false) => {
       const t = scene.add
         .text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
@@ -51,6 +86,7 @@ export class Hud {
     };
 
     this.vignette = mk(TEX.vignette, 1, 0).setOrigin(0).setDepth(0).setVisible(true);
+    this.warnVignette = mk(TEX.vignette, 1, 0).setOrigin(0).setDepth(0).setVisible(true);
 
     const baseScale = (CONTROLS.stickRadius + CONTROLS.knobRadius * 0.5) / 78;
     const knobScale = CONTROLS.knobRadius / 38;
@@ -64,11 +100,31 @@ export class Hud {
     this.rightBase = mk(TEX.base, baseScale, 1);
     this.rightKnob = mk(TEX.knob, knobScale, 1);
 
-    this.hpBar = scene.add.graphics().setPosition(HP_BAR.x, HP_BAR.y);
+    this.hpBar = scene.add.graphics();
     layer.add(this.hpBar);
-    this.killIcon = mk(TEX.killMarker, 0.6, 0.9).setPosition(HP_BAR.x + 9, 40).setVisible(true);
-    this.killText = text(16, '#e6edf3', true).setPosition(HP_BAR.x + 24, 30).setText('0');
-    this.fpsText = text(11, '#6b7583').setPosition(HP_BAR.x + HP_BAR.w + 10, HP_BAR.y - 1);
+    const counter = (key: string, scale: number): Counter => ({
+      icon: mk(key, scale, 0.95).setVisible(true),
+      text: text(16, '#e6edf3', true).setOrigin(0, 0.5).setText('0'),
+      scale,
+    });
+    this.counters = {
+      kills: counter(TEX.killMarker, 0.6),
+      scrap: counter(TEX.scrap, 0.9),
+      blueprint: counter(TEX.blueprint, 0.9),
+    };
+    this.fpsText = text(11, '#6b7583');
+
+    this.timerText = text(26, '#ffffff', true).setOrigin(0.5, 0).setStroke('#14171c', 4);
+    this.banner = text(22, '#ffffff', true).setOrigin(0.5).setStroke('#14171c', 5).setVisible(false);
+    this.extractText = text(30, '#7dffa8', true).setOrigin(0.5).setStroke('#14171c', 5).setVisible(false);
+
+    this.buildMinimapTexture(map);
+    this.minimap = mk(MINIMAP_TEX, 1, 0.85).setOrigin(0).setVisible(true);
+    this.minimap.setDisplaySize(MINIMAP_SIZE, MINIMAP_SIZE);
+    this.mapZone = scene.add.circle(0, 0, 5, 0x5fe08a).setDepth(5);
+    this.mapSelf = scene.add.circle(0, 0, 3, 0xf2b532).setDepth(6);
+    layer.add([this.mapZone, this.mapSelf]);
+    scene.tweens.add({ targets: this.mapZone, scale: 1.5, alpha: 0.5, duration: 600, yoyo: true, repeat: -1 });
 
     // リロードボタン(残弾表示を兼ねる)。右スティックを奪わないよう伝播を止める
     const btnScale = CONTROLS.reloadButtonRadius / 78;
@@ -85,10 +141,11 @@ export class Hud {
     this.reloadRing = scene.add.graphics().setDepth(5);
     layer.add(this.reloadRing);
     this.ammoText = text(24, '#ffffff', true).setOrigin(0.5);
-    this.ammoLabel = text(10, '#b8c1cc').setOrigin(0.5).setText('RELOAD');
+    this.reserveText = text(12, '#b8c1cc').setOrigin(0.5);
+    this.reloadLabel = text(10, '#b8c1cc').setOrigin(0.5).setText('リロード');
 
     this.hintText = scene.add
-      .text(0, 0, '左: 移動   右: ドラッグで照準+射撃', {
+      .text(0, 0, '物資を集めて、緑の脱出ゾーンへ', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '16px',
         color: '#e6edf3',
@@ -112,15 +169,54 @@ export class Hud {
     const h = this.scene.scale.height;
     this.leftGuide.setPosition(CONTROLS.stickGuideSideMargin, h - CONTROLS.stickGuideBottomMargin);
     this.rightGuide.setPosition(w - CONTROLS.stickGuideSideMargin, h - CONTROLS.stickGuideBottomMargin);
-    this.hintText.setPosition(w / 2, 10);
     this.vignette.setDisplaySize(w, h);
+    this.warnVignette.setDisplaySize(w, h);
+
+    // 横持ちでは切り欠きが左右どちらかに来るので、その分だけ内側へ寄せる
+    const safe = safeArea();
+    const left = Math.max(MARGIN, safe.left);
+    this.hpBar.setPosition(left, MARGIN);
+    this.fpsText.setPosition(left, 52);
+    let cx = left + 9;
+    for (const c of [this.counters.kills, this.counters.scrap, this.counters.blueprint]) {
+      c.icon.setPosition(cx, 40);
+      c.text.setPosition(cx + 14, 40);
+      cx += 62;
+    }
+
+    this.timerText.setPosition(w / 2, 6);
+    this.hintText.setPosition(w / 2, 44);
+    this.banner.setPosition(w / 2, h * 0.21);
+    this.extractText.setPosition(w / 2, h * 0.3);
+    this.minimap.setPosition(this.minimapLeft(), MARGIN);
 
     const bx = w - CONTROLS.reloadButtonRight;
     const by = h - CONTROLS.reloadButtonBottom;
     this.reloadBtn.setPosition(bx, by);
     this.reloadRing.setPosition(bx, by);
-    this.ammoText.setPosition(bx, by - 4);
-    this.ammoLabel.setPosition(bx, by + 15);
+    this.ammoText.setPosition(bx, by - 5);
+    this.reserveText.setPosition(bx, by + 14);
+    this.reloadLabel.setPosition(bx, by - CONTROLS.reloadButtonRadius - 14);
+  }
+
+  /** ミニマップの左端。退出ボタンをその隣に置くために公開する */
+  minimapLeft(): number {
+    return this.scene.scale.width - Math.max(MARGIN, safeArea().right) - MINIMAP_SIZE;
+  }
+
+  /** 壁だけを薄く描いた地図。マップは1枚なので一度作れば使い回せる */
+  private buildMinimapTexture(map: MapData): void {
+    if (this.scene.textures.exists(MINIMAP_TEX)) return;
+    const px = 3;
+    const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0x0b0d10, 0.7).fillRect(0, 0, map.width * px, map.height * px);
+    g.fillStyle(0x8a94a3, 0.75);
+    for (const r of map.wallRects()) {
+      const k = px / map.tileSize;
+      g.fillRect(r.x * k, r.y * k, r.w * k, r.h * k);
+    }
+    g.generateTexture(MINIMAP_TEX, map.width * px, map.height * px);
+    g.destroy();
   }
 
   private drawStick(stick: VirtualStick, base: Phaser.GameObjects.Image, knob: Phaser.GameObjects.Image, guide: Phaser.GameObjects.Image): void {
@@ -142,11 +238,34 @@ export class Hud {
     this.scene.tweens.add({ targets: this.vignette, alpha: 0, duration: FEEL.hurtFlashMs, ease: 'Quad.easeOut' });
   }
 
-  setKills(kills: number): void {
-    this.killText.setText(String(kills));
-    this.scene.tweens.killTweensOf(this.killIcon);
-    this.killIcon.setScale(1);
-    this.scene.tweens.add({ targets: this.killIcon, scale: 0.6, duration: 220, ease: 'Quad.easeOut' });
+  /** 数字を更新し、アイコンを弾ませる */
+  setCounter(name: 'kills' | Exclude<LootKind, 'ammo'>, value: number): void {
+    const { icon, text, scale } = this.counters[name];
+    text.setText(String(value));
+    this.scene.tweens.killTweensOf(icon);
+    icon.setScale(scale * 1.6);
+    this.scene.tweens.add({ targets: icon, scale, duration: 220, ease: 'Quad.easeOut' });
+  }
+
+  /** 画面中央上に短いお知らせを出す */
+  showBanner(message: string, color: string, holdMs = 1400): void {
+    this.scene.tweens.killTweensOf(this.banner);
+    this.banner.setText(message).setColor(color).setVisible(true).setAlpha(1).setScale(1.4);
+    this.scene.tweens.add({ targets: this.banner, scale: 1, duration: 140, ease: 'Quad.easeOut' });
+    this.scene.tweens.add({ targets: this.banner, alpha: 0, delay: holdMs, duration: 300, onComplete: () => this.banner.setVisible(false) });
+  }
+
+  /** 残り時間わずかの間、画面の縁を点滅させる */
+  startWarning(): void {
+    this.timerText.setColor('#ff6a55');
+    this.scene.tweens.add({
+      targets: this.warnVignette,
+      alpha: FEEL.warningAlpha,
+      duration: FEEL.warningPulseMs / 2,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
   }
 
   update(time: number): void {
@@ -154,11 +273,28 @@ export class Hud {
     this.drawStick(this.controls.right, this.rightBase, this.rightKnob, this.rightGuide);
     this.drawHp();
     this.drawAmmo();
+    this.drawRaid();
     this.fpsText.setText(`${Math.round(this.scene.game.loop.actualFps)} fps`);
     if (this.hintShownUntil > 0 && time > this.hintShownUntil) {
       this.hintShownUntil = 0;
       this.scene.tweens.add({ targets: this.hintText, alpha: 0, duration: 400, onComplete: () => this.hintText.setVisible(false) });
     }
+  }
+
+  private drawRaid(): void {
+    const { raid, map, zone } = this.ctx;
+    const sec = Math.ceil(raid.remainingMs / 1000);
+    this.timerText.setText(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
+
+    this.extractText.setVisible(raid.extracting);
+    if (raid.extracting) {
+      this.extractText.setText(`脱出まで ${(((1 - raid.extractProgress) * EXTRACT.holdMs) / 1000).toFixed(1)}`);
+    }
+
+    const k = MINIMAP_SIZE / map.widthPx;
+    const { x, y } = this.minimap;
+    this.mapSelf.setPosition(x + this.player.x * k, y + this.player.y * k);
+    this.mapZone.setPosition(x + zone.x * k, y + zone.y * k);
   }
 
   private drawHp(): void {
@@ -178,6 +314,7 @@ export class Hud {
   private drawAmmo(): void {
     const { weapon } = this.player;
     this.ammoText.setText(weapon.reloading ? '…' : String(weapon.ammo));
+    this.reserveText.setText(String(weapon.reserve)).setTint(weapon.reserve === 0 ? 0xff6a55 : 0xffffff);
     const low = weapon.ammo <= weapon.def.magazine * 0.25;
     this.ammoText.setTint(low && !weapon.reloading ? 0xff6a55 : 0xffffff);
     const ratio = weapon.reloading ? weapon.reloadProgress : weapon.ammo / weapon.def.magazine;
