@@ -23,6 +23,7 @@ export const SFX = {
   reloadStart: 'sfx_reload_start',
   reloadEnd: 'sfx_reload_end',
   empty: 'sfx_empty',
+  charge: 'sfx_charge',
   crateOpen: 'sfx_crate_open',
   pickup: 'sfx_pickup',
   warning: 'sfx_warning',
@@ -222,6 +223,17 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
     },
   },
   empty: { seconds: 0.06, make: () => click(0, 1500) },
+  // ため: 0.2秒かけて音が上がる
+  charge: {
+    seconds: 0.2,
+    make: (rate) => {
+      let phase = 0;
+      return (t) => {
+        phase += (TAU * (380 + 4200 * t)) / rate;
+        return Math.sin(phase) * 0.6 * Math.min(1, t * 9);
+      };
+    },
+  },
   crateOpen: {
     seconds: 0.3,
     make: (rate) => {
