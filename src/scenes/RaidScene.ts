@@ -10,6 +10,7 @@ import { BulletSystem, type Bullet } from '../logic/Bullets';
 import type { PlayerView } from '../logic/EnemyBrain';
 import { rollLoot, type LootDrop } from '../logic/Loot';
 import { NavGrid } from '../logic/NavGrid';
+import { rollSetup, type RaidSetup } from '../logic/RaidSetup';
 import { RaidState, type Outcome } from '../logic/RaidState';
 import { TapFire } from '../logic/TapFire';
 import { commitRun } from '../meta/Save';
@@ -26,6 +27,8 @@ const MAX_STEP_MS = 50;
 const EXIT_CONFIRM_MS = 2000;
 /** 増援は配置済みの小隊と混ざらない番号を使う */
 const WAVE_SQUAD = -1;
+/** 前回の開始位置を覚えておくキー */
+const LAST_SPAWN = 'lastSpawn';
 
 /** 1フレームの間に、1体の敵へ当たった弾の合計 */
 interface Hit {
@@ -92,9 +95,13 @@ export class RaidScene extends Phaser.Scene {
     const walls = this.buildWalls();
 
     this.physics.world.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
-    const spawn = this.map.tileCenter(this.map.spawn);
+    const setup = rollSetup(this.map, this.registry.get(LAST_SPAWN) ?? null, Math.random);
+    this.registry.set(LAST_SPAWN, setup.spawn);
+    const spawn = this.map.tileCenter(setup.spawn);
     this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, WEAPONS[data.weapon]);
-    this.spawnEnemies();
+    // 壁ではなく、マップの中央を向いて始める
+    this.player.facing = Math.atan2(this.map.heightPx / 2 - spawn.y, this.map.widthPx / 2 - spawn.x);
+    this.spawnEnemies(setup.squads);
     // 倒して破棄した敵が衝突判定から自動で外れるよう、グループにまとめる
     this.enemyGroup = this.physics.add.group(this.enemies);
     this.physics.add.collider(this.player, walls);
@@ -114,12 +121,11 @@ export class RaidScene extends Phaser.Scene {
     this.worldLayer.add([this.aimLine, this.lasers, this.bars]);
     this.fx = new CombatFx(this, this.worldLayer);
 
-    this.loot = new LootField(this, this.worldLayer, this.map, {
+    this.loot = new LootField(this, this.worldLayer, this.map, { crate: setup.crates, milcrate: setup.milcrates }, {
       onOpen: (crate) => this.onCrateOpen(crate),
       onCollect: (drop, x, y) => this.onCollect(drop, x, y),
     });
-    // 脱出ゾーンは候補から1箇所だけが有効になる
-    this.zone = this.map.tileCenter(Phaser.Utils.Array.GetRandom([...this.map.extracts]));
+    this.zone = this.map.tileCenter(setup.extract);
     this.zoneGfx = this.add.graphics().setDepth(1);
     this.worldLayer.add(this.zoneGfx);
     this.heartbeat = createLoop(this, 'heartbeat');
@@ -155,11 +161,11 @@ export class RaidScene extends Phaser.Scene {
     this.worldLayer.cameraFilter |= uiCam.id;
   }
 
-  private spawnEnemies(): void {
+  private spawnEnemies(squads: RaidSetup['squads']): void {
     this.enemies = [];
-    this.map.squads.forEach((squad, index) => {
-      this.openTilesNear(squad.tx, squad.ty, squad.members.length).forEach((p, i) => {
-        this.enemies.push(new Enemy(this, this.worldLayer, squad.members[i], p.x, p.y, index, this.map, this.nav));
+    squads.forEach(({ at, members }, index) => {
+      this.openTilesNear(at.tx, at.ty, members.length).forEach((p, i) => {
+        this.enemies.push(new Enemy(this, this.worldLayer, members[i], p.x, p.y, index, this.map, this.nav));
       });
     });
   }
@@ -501,9 +507,11 @@ export class RaidScene extends Phaser.Scene {
     this.fx.shake(def.shake);
     playSfx(this, SHOT_SFX[def.id]);
 
-    if (def.revealsOnFire) {
-      this.fx.ping(p.x, p.y);
-      for (const e of this.enemies) e.brain.alertTo(p.x, p.y);
+    if (def.noiseRange > 0) {
+      this.fx.ping(p.x, p.y, def.noiseRange);
+      for (const e of this.enemies) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= def.noiseRange) e.brain.alertTo(p.x, p.y);
+      }
     }
   }
 

@@ -16,7 +16,7 @@ const NOTES: Record<WeaponId, string> = {
   ar_rhino: '迷ったらこれ\n距離を選ばない',
   smg_hornet: '移動が10%速い\n弾が散りやすい',
   sg_bulldog: '近づけば一撃\n1発ずつ装填',
-  dmr_heron: '貫通 動くとため撃ち\n撃つと全敵にバレる',
+  dmr_heron: '貫通 動くとため撃ち\n銃声で敵が集まる',
 };
 
 /** 棒グラフで比べる性能 */

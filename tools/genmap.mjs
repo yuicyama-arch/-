@@ -1,7 +1,8 @@
 // マップ生成スクリプト(手作業で配置した矩形プリミティブから JSON を出力)
 // 使い方: node tools/genmap.mjs > src/data/map01.json
 //
-// 凡例: '#' 壁  '.' 床  ',' 茂み  'c' 木箱  'C' 軍用箱  'E' 脱出ゾーン  'P' 初期位置
+// 凡例: '#' 壁  '.' 床  ',' 茂み  'c' 木箱  'C' 軍用箱  'E' 脱出ゾーン  'P' 開始位置
+// 箱・脱出ゾーン・開始位置・敵はすべて候補地で、実際に使う場所はランごとに選ばれる(src/logic/RaidSetup.ts)
 const W = 40;
 const H = 40;
 const g = Array.from({ length: H }, () => Array(W).fill('.'));
@@ -70,28 +71,32 @@ bush(29, 10, 2, 2);
 // 木箱(散在)
 g[5][6] = 'c'; g[6][34] = 'c'; g[19][32] = 'c'; g[23][7] = 'c'; g[33][23] = 'c';
 
-// 脱出ゾーン(2箇所)
-g[2][22] = 'E';
-g[35][37] = 'E';
+// 候補を足す時は、壁や他の候補に重ならないかを確かめる
+const mark = (ch, spots) => {
+  for (const [x, y] of spots) {
+    if (g[y][x] !== '.') throw new Error(`'${ch}' at ${x},${y} is on '${g[y][x]}'`);
+    g[y][x] = ch;
+  }
+};
+mark('c', [[5, 19], [12, 29], [32, 35], [28, 6], [27, 14], [37, 8], [2, 14], [20, 35], [11, 20], [28, 30]]);
+mark('C', [[22, 14], [22, 24], [28, 23], [21, 11]]);
 
-// 初期位置
-g[37][2] = 'P';
+// 脱出ゾーン(毎回どちらか1箇所)
+mark('E', [[22, 2], [37, 35]]);
 
-// 敵の小隊(タイル座標と構成)。中央ほど人数が多い。狙撃役は見通しのよい奥に1人で置く
-const squads = [
-  { tx: 9, ty: 25, members: ['grunt', 'grunt', 'grunt'] },
-  { tx: 26, ty: 33, members: ['grunt', 'grunt', 'rusher'] },
-  { tx: 10, ty: 15, members: ['grunt', 'grunt', 'grunt'] },
-  { tx: 18, ty: 24, members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-  { tx: 28, ty: 19, members: ['grunt', 'grunt', 'rusher', 'rusher'] },
-  { tx: 25, ty: 10, members: ['grunt', 'grunt', 'rusher'] },
-  { tx: 12, ty: 8, members: ['marksman'] },
-  { tx: 26, ty: 11, members: ['marksman'] },
-  { tx: 37, ty: 23, members: ['marksman'] },
-];
-for (const s of squads) {
-  if (g[s.ty][s.tx] === '#') throw new Error(`squad at ${s.tx},${s.ty} is inside a wall`);
-}
+// 開始位置(四隅と辺の近く)
+mark('P', [[2, 37], [2, 2], [37, 2], [2, 20], [37, 18], [20, 37]]);
+
+// 敵の候補地。狙撃役は見通しのよい場所
+const spots = (list) => list.map(([tx, ty]) => {
+  if (g[ty][tx] === '#') throw new Error(`enemy spot ${tx},${ty} is inside a wall`);
+  return { tx, ty };
+});
+const enemySpots = {
+  center: spots([[18, 24], [28, 19], [25, 10], [23, 21], [12, 19], [24, 15], [28, 25], [20, 11], [17, 16]]),
+  outer: spots([[9, 25], [26, 33], [10, 15], [20, 33], [7, 32], [36, 28], [10, 4], [34, 20], [32, 7], [21, 5], [7, 14], [29, 37]]),
+  sniper: spots([[12, 8], [26, 11], [37, 23], [24, 28], [9, 22], [8, 29], [30, 24], [23, 35], [30, 32], [31, 17], [19, 10]]),
+};
 
 const rows = g.map((r) => r.join(''));
 const out = {
@@ -108,7 +113,7 @@ const out = {
     E: 'extract',
     P: 'spawn',
   },
-  squads,
+  enemySpots,
   rows,
 };
 process.stdout.write(JSON.stringify(out, null, 2) + '\n');

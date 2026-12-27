@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CRATE, PICKUP, type LootSource } from '../config/balance';
 import type { LootDrop, LootKind } from '../logic/Loot';
-import type { MapData } from './MapData';
+import type { MapData, TilePos } from './MapData';
 import { TEX } from './Textures';
 
 export interface Crate {
@@ -42,10 +42,11 @@ export class LootField {
     private readonly scene: Phaser.Scene,
     private readonly layer: Phaser.GameObjects.Layer,
     private readonly map: MapData,
+    spots: Record<Crate['kind'], readonly TilePos[]>,
     private readonly handlers: LootHandlers,
   ) {
     for (const kind of ['crate', 'milcrate'] as const) {
-      for (const tile of kind === 'crate' ? map.crates : map.milcrates) {
+      for (const tile of spots[kind]) {
         const { x, y } = map.tileCenter(tile);
         const image = scene.add.image(x, y, TEX[kind]).setDepth(3);
         layer.add(image);
