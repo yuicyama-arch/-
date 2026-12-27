@@ -14,6 +14,16 @@ export const SFX = {
   hurt: 'sfx_hurt',
   reloadStart: 'sfx_reload_start',
   reloadEnd: 'sfx_reload_end',
+  empty: 'sfx_empty',
+  crateOpen: 'sfx_crate_open',
+  pickup: 'sfx_pickup',
+  warning: 'sfx_warning',
+  alarm: 'sfx_alarm',
+  extractTick: 'sfx_extract_tick',
+  extracted: 'sfx_extracted',
+  timeUp: 'sfx_time_up',
+  heartbeat: 'sfx_heartbeat',
+  count: 'sfx_count',
 } as const;
 
 export type SfxName = keyof typeof SFX;
@@ -49,6 +59,20 @@ function click(at: number, freq: number): Voice {
     if (u < 0) return 0;
     return (Math.sin(TAU * freq * u) * 0.5 + noise() * 0.5) * Math.exp(-u * 130);
   };
+}
+
+/** 指定時刻から鳴る、減衰する音階(お知らせ音の部品) */
+function tone(at: number, freq: number, decay: number): Voice {
+  return (t) => {
+    const u = t - at;
+    if (u < 0) return 0;
+    return (Math.sin(TAU * freq * u) + Math.sin(TAU * freq * 2 * u) * 0.25) * Math.min(1, u * 400) * Math.exp(-u * decay);
+  };
+}
+
+/** 複数の音を重ねる */
+function mix(gain: number, ...voices: Voice[]): Voice {
+  return (t) => gain * voices.reduce((sum, v) => sum + v(t), 0);
 }
 
 const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }> = {
@@ -116,6 +140,37 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
       return (t) => a(t) * 0.8 + b(t) * 1.1;
     },
   },
+  empty: { seconds: 0.06, make: () => click(0, 1500) },
+  crateOpen: {
+    seconds: 0.3,
+    make: (rate) => {
+      const creak = filteredNoise(rate, (t) => 500 + 2500 * Math.exp(-t * 14));
+      const latch = click(0, 520);
+      const lid = click(0.1, 300);
+      return (t) => latch(t) + lid(t) + creak(t) * 1.2 * Math.exp(-t * 14);
+    },
+  },
+  pickup: { seconds: 0.12, make: () => mix(0.6, tone(0, 880, 32), tone(0.03, 1320, 34)) },
+  warning: { seconds: 0.18, make: () => mix(0.6, tone(0, 980, 16), tone(0.07, 980, 18)) },
+  alarm: {
+    seconds: 0.95,
+    make: () => mix(0.5, tone(0, 620, 6), tone(0.16, 465, 6), tone(0.42, 620, 6), tone(0.58, 465, 6)),
+  },
+  extractTick: { seconds: 0.2, make: () => mix(0.6, tone(0, 660, 18)) },
+  extracted: {
+    seconds: 0.95,
+    make: () => mix(0.45, tone(0, 523, 6), tone(0.1, 659, 6), tone(0.2, 784, 5), tone(0.32, 1047, 4.5)),
+  },
+  timeUp: { seconds: 0.9, make: () => mix(0.5, tone(0, 392, 7), tone(0.18, 311, 6), tone(0.38, 233, 5)) },
+  heartbeat: {
+    // ドクン、の2拍。ループ再生するので長さが1周期になる
+    seconds: 0.62,
+    make: (rate) => {
+      const lub = sweep(rate, 95, 42, 22);
+      return (t) => lub(t < 0.17 ? t : t - 0.17) * (Math.exp(-t * 17) + (t < 0.17 ? 0 : 0.7 * Math.exp(-(t - 0.17) * 19))) * 1.3;
+    },
+  },
+  count: { seconds: 0.05, make: () => mix(0.6, tone(0, 1500, 80)) },
 };
 
 export function generateSfx(scene: Phaser.Scene): void {
@@ -140,12 +195,25 @@ export function generateSfx(scene: Phaser.Scene): void {
   }
 }
 
-/** gain は音量の倍率(距離による減衰など) */
-export function playSfx(scene: Phaser.Scene, name: SfxName, gain = 1): void {
+export interface PlayOptions {
+  /** 音量の倍率(距離による減衰など) */
+  gain?: number;
+  /** 音程(セント)。省略時は毎回少しばらつかせる */
+  detune?: number;
+}
+
+export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune }: PlayOptions = {}): void {
   const key = SFX[name];
   if (gain <= 0 || !scene.cache.audio.exists(key)) return;
   scene.sound.play(key, {
     volume: SOUND[name] * gain,
-    detune: (Math.random() * 2 - 1) * SOUND.detune,
+    detune: detune ?? (Math.random() * 2 - 1) * SOUND.detune,
   });
+}
+
+/** 鳴らし続ける音。返り値を stop / destroy で止める。音声が使えなければ null */
+export function createLoop(scene: Phaser.Scene, name: SfxName): Phaser.Sound.BaseSound | null {
+  const key = SFX[name];
+  if (!scene.cache.audio.exists(key)) return null;
+  return scene.sound.add(key, { loop: true, volume: SOUND[name] });
 }

@@ -1,23 +1,35 @@
 import Phaser from 'phaser';
+import { playSfx } from '../audio/sfx';
+import type { WeaponId } from '../config/balance';
+import type { LootBag, Outcome } from '../logic/RaidState';
+import { TEX } from '../world/Textures';
+import type { RaidStartData } from './LoadoutScene';
 
 export interface ResultData {
-  reason: 'exit' | 'extracted' | 'dead' | 'timeout';
+  outcome: Outcome;
   elapsedMs: number;
   kills: number;
+  /** このランで拾った物資(脱出に失敗していれば没収済み) */
+  loot: LootBag;
+  /** 反映後の倉庫 */
+  stash: LootBag;
+  weapon: WeaponId;
 }
 
-const TITLES: Record<ResultData['reason'], string> = {
-  exit: 'RESULT',
-  extracted: 'EXTRACTED',
-  dead: 'YOU DIED',
-  timeout: 'TIME UP',
+const TITLES: Record<Outcome, { text: string; color: string }> = {
+  extracted: { text: '脱出成功', color: '#7dffa8' },
+  dead: { text: '死亡', color: '#ff6a55' },
+  timeout: { text: '時間切れ', color: '#ff6a55' },
+  exit: { text: '撤退', color: '#e6edf3' },
 };
 
-/** 撃ちながら倒れた時に、押した指でそのまま画面を飛ばさないための待ち時間 */
+/** 撃ちながら終わった時に、押した指でそのまま画面を飛ばさないための待ち時間 */
 const TAP_GUARD_MS = 500;
+/** 物資1種類を数え上げる時間 */
+const COUNT_MS = 700;
 
 /**
- * リザルト。M2 では退出理由・撃破数・経過時間のみ(M3 で物資を追加)。
+ * リザルト。獲得・没収した物資、撃破数、タイムを表示する。
  */
 export class ResultScene extends Phaser.Scene {
   constructor() {
@@ -26,39 +38,74 @@ export class ResultScene extends Phaser.Scene {
 
   create(data: ResultData): void {
     const { width, height } = this.scale;
+    const cx = width / 2;
     this.cameras.main.setBackgroundColor('#0b0d10');
+    const secured = data.outcome === 'extracted';
+    const title = TITLES[data.outcome];
+
+    this.label(cx, height * 0.13, title.text, 34, title.color, true);
+    this.label(cx, height * 0.25, secured ? '物資を倉庫に入れた' : '拾った物資は没収(武器と倉庫はそのまま)', 14, '#9aa4b2');
+
+    this.lootRow(cx - 90, height * 0.4, TEX.scrap, data.loot.scrap, secured, 250);
+    this.lootRow(cx + 90, height * 0.4, TEX.blueprint, data.loot.blueprint, secured, 250 + COUNT_MS);
 
     const sec = Math.floor(data.elapsedMs / 1000);
-    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-    const ss = String(sec % 60).padStart(2, '0');
+    const time = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    this.label(cx, height * 0.55, `撃破 ${data.kills}    タイム ${time}`, 17, '#e6edf3');
+    this.label(cx, height * 0.64, `倉庫  スクラップ ${data.stash.scrap}   設計図のかけら ${data.stash.blueprint}`, 13, '#9aa4b2');
 
-    this.add
-      .text(width / 2, height * 0.3, TITLES[data.reason], {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '32px',
-        fontStyle: 'bold',
-        color: '#e6edf3',
-      })
-      .setOrigin(0.5);
-    this.add
-      .text(width / 2, height * 0.48, `KILLS ${data.kills}   TIME ${mm}:${ss}`, {
-        fontFamily: 'monospace',
-        fontSize: '22px',
-        color: '#9aa4b2',
-      })
-      .setOrigin(0.5);
+    this.button(cx - 75, height * 0.83, 230, 'もう一度出撃', 0xf2b532, '#0b0d10', () => {
+      const start: RaidStartData = { weapon: data.weapon };
+      this.scene.start('Raid', start);
+    });
+    this.button(cx + 125, height * 0.83, 130, 'メニュー', 0x2a2f36, '#e6edf3', () => this.scene.start('Menu'));
+  }
 
-    const tap = this.add
-      .text(width / 2, height * 0.72, 'TAP: 再出撃', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '22px',
-        color: '#f2b532',
-      })
+  private label(x: number, y: number, text: string, size: number, color: string, bold = false): Phaser.GameObjects.Text {
+    return this.add
+      .text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
       .setOrigin(0.5);
-    this.tweens.add({ targets: tap, alpha: 0.3, duration: 700, yoyo: true, repeat: -1 });
+  }
 
+  /** 0 から数え上げる。没収の時は、数え上げずに赤で示す */
+  private lootRow(x: number, y: number, icon: string, amount: number, secured: boolean, delay: number): void {
+    const img = this.add.image(x - 34, y, icon).setScale(1.6);
+    const text = this.label(x, y, secured || amount === 0 ? '0' : `-${amount}`, 30, secured ? '#ffffff' : '#ff6a55', true).setOrigin(0, 0.5);
+    text.setX(x - 10);
+    if (!secured) {
+      img.setAlpha(0.5);
+      return;
+    }
+    if (amount === 0) return;
+
+    let shown = 0;
+    this.tweens.addCounter({
+      from: 0,
+      to: amount,
+      delay,
+      duration: Math.min(COUNT_MS, 120 + amount * 40),
+      ease: 'Quad.easeOut',
+      onUpdate: (tween) => {
+        const value = Math.round(tween.getValue() ?? 0);
+        if (value === shown) return;
+        shown = value;
+        text.setText(String(value));
+        // 進むほど音程を上げる
+        playSfx(this, 'count', { detune: (value / amount) * 900 });
+      },
+      onComplete: () => {
+        text.setText(String(amount));
+        this.tweens.add({ targets: [text, img], scale: '*=1.3', duration: 90, yoyo: true, ease: 'Quad.easeOut' });
+      },
+    });
+  }
+
+  private button(x: number, y: number, w: number, text: string, fill: number, color: string, onTap: () => void): void {
+    const bg = this.add.rectangle(x, y, w, 56, fill).setAlpha(0.4);
+    const label = this.label(x, y, text, 20, color, true).setAlpha(0.4);
     this.time.delayedCall(TAP_GUARD_MS, () => {
-      this.input.once(Phaser.Input.Events.POINTER_DOWN, () => this.scene.start('Loadout'));
+      bg.setAlpha(1).setInteractive({ useHandCursor: true }).once(Phaser.Input.Events.POINTER_DOWN, onTap);
+      label.setAlpha(1);
     });
   }
 }

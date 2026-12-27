@@ -78,6 +78,9 @@ export const CAMERA = {
   aimLead: 48,
   /** 移動方向へカメラを先行させる距離(px) */
   moveLead: 24,
+  /** マップの外をここまで映す(px)。端にいても自機が親指の下に隠れないようにする */
+  overscrollX: 260,
+  overscrollY: 110,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -100,8 +103,69 @@ export const RAID = {
   durationMs: 3 * 60 * 1000,
   /** 残りこの時間で警告 */
   warningAtMs: 30 * 1000,
-  /** 脱出ゾーン滞在で成功までの時間 */
-  extractHoldMs: 3000,
+  /** 残りこの秒数からは毎秒、それまでは warningBeepEverySec ごとに警告音 */
+  warningEverySecondFrom: 10,
+  warningBeepEverySec: 5,
+  /** 脱出・時間切れからリザルト画面へ移るまで */
+  endDelayMs: 1000,
+} as const;
+
+// ---------------------------------------------------------------------------
+// 脱出
+// ---------------------------------------------------------------------------
+export const EXTRACT = {
+  /** 滞在で成功までの時間 */
+  holdMs: 3000,
+  /** 脱出ゾーンの半径(px) */
+  radius: 84,
+  /** ゾーンを出た時に進み具合が減る速さ(滞在時に対する倍率) */
+  decay: 1.5,
+  /** 滞在開始で1回だけ湧く増援の人数 */
+  waveCount: 5,
+  /** 増援が湧く場所: 自機からの距離(px) */
+  waveMinDist: 300,
+  waveMaxDist: 470,
+  /** 増援どうしの間隔(px) */
+  waveSpacing: 70,
+} as const;
+
+// ---------------------------------------------------------------------------
+// 物資
+// ---------------------------------------------------------------------------
+export interface LootTable {
+  /** スクラップの量(最小〜最大)と、何個に分けて飛び出すか */
+  scrap: readonly [min: number, max: number];
+  scrapPieces: number;
+  /** 弾薬(装弾数に対する割合)。0 なら出ない */
+  ammoMags: number;
+  /** 設計図のかけらが出る確率 */
+  blueprintChance: number;
+}
+
+export type LootSource = 'crate' | 'milcrate' | 'grunt';
+
+export const LOOT: Record<LootSource, LootTable> = {
+  crate: { scrap: [8, 14], scrapPieces: 2, ammoMags: 1, blueprintChance: 0 },
+  milcrate: { scrap: [36, 52], scrapPieces: 5, ammoMags: 1, blueprintChance: 0.6 },
+  grunt: { scrap: [3, 6], scrapPieces: 1, ammoMags: 0.4, blueprintChance: 0.04 },
+};
+
+export const CRATE = {
+  /** この距離(px)まで近づくと開け始める */
+  openRadius: 52,
+  /** 開くまでの時間 */
+  openMs: { crate: 450, milcrate: 1200 },
+} as const;
+
+export const PICKUP = {
+  /** 飛び散る速さ(px/s)と、飛び散っている時間 */
+  popSpeed: 210,
+  popMs: 260,
+  /** この距離(px)まで近づくと吸い寄せられる */
+  magnetRadius: 120,
+  magnetSpeed: 520,
+  /** 拾える距離(px) */
+  collectRadius: 20,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -118,6 +182,8 @@ export interface WeaponDef {
   /** 連射数/秒 */
   fireRate: number;
   magazine: number;
+  /** 出撃時の予備弾 */
+  reserve: number;
   reloadMs: number;
   /** 1発ずつリロードする(ショットガン) */
   reloadPerShell: boolean;
@@ -143,6 +209,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pellets: 1,
     fireRate: 8,
     magazine: 30,
+    reserve: 120,
     reloadMs: 1800,
     reloadPerShell: false,
     range: 550,
@@ -160,6 +227,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pellets: 1,
     fireRate: 13,
     magazine: 35,
+    reserve: 175,
     reloadMs: 1500,
     reloadPerShell: false,
     range: 380,
@@ -177,6 +245,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pellets: 8,
     fireRate: 1.2,
     magazine: 6,
+    reserve: 30,
     reloadMs: 2500,
     reloadPerShell: true,
     range: 260,
@@ -194,6 +263,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pellets: 1,
     fireRate: 2,
     magazine: 10,
+    reserve: 40,
     reloadMs: 2000,
     reloadPerShell: false,
     range: 800,
@@ -317,6 +387,10 @@ export const FEEL = {
   corpseSpin: 300,
   corpseMs: 420,
 
+  /** 残り時間の警告で画面の縁が点滅する濃さと、1往復の時間 */
+  warningAlpha: 0.5,
+  warningPulseMs: 900,
+
   /** 弾痕 */
   bulletHoleMs: 4000,
   bulletHoleMax: 48,
@@ -327,7 +401,7 @@ export const FEEL = {
   killSparks: 18,
 
   /** 被弾時の赤い縁 */
-  hurtFlashAlpha: 0.75,
+  hurtFlashAlpha: 0.45,
   hurtFlashMs: 320,
 } as const;
 
@@ -343,6 +417,16 @@ export const SOUND = {
   hurt: 0.6,
   reloadStart: 0.4,
   reloadEnd: 0.5,
+  empty: 0.35,
+  crateOpen: 0.55,
+  pickup: 0.3,
+  warning: 0.5,
+  alarm: 0.55,
+  extractTick: 0.5,
+  extracted: 0.7,
+  timeUp: 0.6,
+  heartbeat: 0.8,
+  count: 0.25,
   /** この距離(px)で敵の銃声が聞こえなくなる */
   hearRange: 900,
   /** 連射が単調にならないよう音程をばらつかせる幅(セント) */

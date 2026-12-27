@@ -6,23 +6,29 @@ export interface WeaponStep {
   shots: number;
   reloadStarted: boolean;
   reloadFinished: boolean;
+  /** 弾が1発もない状態で引き金を引いた瞬間 */
+  dryFire: boolean;
 }
 
 /**
- * 武器1丁の状態(残弾・拡散・連射間隔・リロード)。描画には依存しない。
+ * 武器1丁の状態(残弾・予備弾・拡散・連射間隔・リロード)。描画には依存しない。
  */
 export class Weapon {
   ammo: number;
+  /** 予備弾 */
+  reserve: number;
   /** 現在の拡散角(度) */
   spread: number;
 
   private cooldownMs = 0;
   private reloadLeftMs = 0;
   private reloadRequested = false;
-  private readonly result: WeaponStep = { shots: 0, reloadStarted: false, reloadFinished: false };
+  private triggerHeld = false;
+  private readonly result: WeaponStep = { shots: 0, reloadStarted: false, reloadFinished: false, dryFire: false };
 
   constructor(readonly def: WeaponDef) {
     this.ammo = def.magazine;
+    this.reserve = def.reserve;
     this.spread = def.spreadMin;
   }
 
@@ -35,6 +41,10 @@ export class Weapon {
     return this.reloading ? 1 - this.reloadLeftMs / this.def.reloadMs : 0;
   }
 
+  addReserve(rounds: number): void {
+    this.reserve += rounds;
+  }
+
   requestReload(): void {
     this.reloadRequested = true;
   }
@@ -44,12 +54,16 @@ export class Weapon {
     r.shots = 0;
     r.reloadStarted = false;
     r.reloadFinished = false;
+    r.dryFire = trigger && !this.triggerHeld && this.ammo === 0 && this.reserve === 0;
+    this.triggerHeld = trigger;
 
     if (this.reloading) {
       this.reloadLeftMs -= dtMs;
       if (this.reloadLeftMs <= 0) {
         this.reloadLeftMs = 0;
-        this.ammo = this.def.magazine;
+        const loaded = Math.min(this.def.magazine - this.ammo, this.reserve);
+        this.ammo += loaded;
+        this.reserve -= loaded;
         r.reloadFinished = true;
       }
     }
@@ -72,7 +86,7 @@ export class Weapon {
     // 弾切れなら自動でリロードに入る
     const wantsReload = this.reloadRequested || this.ammo === 0;
     this.reloadRequested = false;
-    if (wantsReload && !this.reloading && this.ammo < this.def.magazine) {
+    if (wantsReload && !this.reloading && this.reserve > 0 && this.ammo < this.def.magazine) {
       this.reloadLeftMs = this.def.reloadMs;
       r.reloadStarted = true;
     }

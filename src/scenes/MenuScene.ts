@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { loadSave } from '../meta/Save';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -7,6 +8,7 @@ export class MenuScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
+    const save = loadSave();
     this.cameras.main.setBackgroundColor('#0b0d10');
 
     this.add
@@ -28,7 +30,7 @@ export class MenuScene extends Phaser.Scene {
     this.tweens.add({ targets: tap, alpha: 0.3, duration: 700, yoyo: true, repeat: -1 });
 
     this.add
-      .text(width / 2, height - 24, 'M2: 撃ち味の初版(射撃 / リロード / グラント小隊)', {
+      .text(width / 2, height - 24, `倉庫  スクラップ ${save.scrap}   設計図のかけら ${save.blueprint}`, {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '13px',
         color: '#9aa4b2',
