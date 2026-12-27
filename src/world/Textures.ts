@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { PLAYER, WORLD } from '../config/balance';
+import { GRUNT, PLAYER, WORLD } from '../config/balance';
 
 /**
  * v1 のプレースホルダー用テクスチャを図形から生成する。
@@ -8,6 +8,15 @@ import { PLAYER, WORLD } from '../config/balance';
 export const TEX = {
   tiles: 'tiles',
   player: 'player',
+  gun: 'gun',
+  grunt: 'grunt',
+  muzzle: 'fx_muzzle',
+  spark: 'fx_spark',
+  casing: 'fx_casing',
+  hole: 'fx_hole',
+  hitMarker: 'fx_hit_marker',
+  killMarker: 'fx_kill_marker',
+  vignette: 'fx_vignette',
   knob: 'stick_knob',
   base: 'stick_base',
 } as const;
@@ -73,6 +82,81 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.generateTexture(TEX.player, size, size);
   g.clear();
 
+  // --- 自機の銃(右向き。本体と別にして反動で動かす) ---
+  g.fillStyle(0x14171c);
+  g.fillRect(0, 1, 22, 6);
+  g.fillStyle(0x8a94a3);
+  g.fillRect(2, 2, 17, 2);
+  g.generateTexture(TEX.gun, 22, 8);
+  g.clear();
+
+  // --- グラント(右向き。銃も一体) ---
+  const gr = GRUNT.radius;
+  const gc = gr + 10;
+  g.fillStyle(0x0f1216, 0.6);
+  g.fillCircle(gc + 1, gc + 2, gr + 1);
+  g.fillStyle(0x14171c);
+  g.fillRect(gc + 4, gc + 2, gr + 5, 5);
+  g.fillStyle(0xd2503f);
+  g.fillCircle(gc, gc, gr);
+  g.fillStyle(0x7d2a22);
+  g.fillCircle(gc, gc, gr * 0.55);
+  g.fillStyle(0xffd0c4);
+  g.fillRect(gc + 5, gc - 5, 4, 10);
+  g.generateTexture(TEX.grunt, gc * 2, gc * 2);
+  g.clear();
+
+  // --- 発砲炎(右向き。左端が銃口) ---
+  g.fillStyle(0xff9d2e, 0.85);
+  g.fillTriangle(0, 6, 0, 22, 34, 14);
+  g.fillTriangle(2, 14, 14, 0, 12, 14);
+  g.fillTriangle(2, 14, 14, 28, 12, 14);
+  g.fillStyle(0xfff3c4);
+  g.fillTriangle(0, 9, 0, 19, 22, 14);
+  g.generateTexture(TEX.muzzle, 34, 28);
+  g.clear();
+
+  // --- 火花・薬莢・弾痕(色は使う側で付ける) ---
+  g.fillStyle(0xffffff);
+  g.fillRect(0, 0, 6, 6);
+  g.generateTexture(TEX.spark, 6, 6);
+  g.clear();
+  g.fillStyle(0xe0b04a);
+  g.fillRect(0, 0, 7, 3);
+  g.generateTexture(TEX.casing, 7, 3);
+  g.clear();
+  g.fillStyle(0x0d0f12, 0.55);
+  g.fillCircle(6, 6, 6);
+  g.fillStyle(0x0d0f12);
+  g.fillCircle(6, 6, 3);
+  g.generateTexture(TEX.hole, 12, 12);
+  g.clear();
+
+  // --- ヒットマーカー(中央の空いた X) ---
+  g.lineStyle(3, 0xffffff);
+  for (const [sx, sy] of [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ]) {
+    g.lineBetween(14 + sx * 5, 14 + sy * 5, 14 + sx * 12, 14 + sy * 12);
+  }
+  g.generateTexture(TEX.hitMarker, 28, 28);
+  g.clear();
+
+  // --- キルアイコン(ドクロ) ---
+  g.fillStyle(0xffffff);
+  g.fillCircle(16, 13, 11);
+  g.fillRect(10, 20, 12, 8);
+  g.fillStyle(0x14171c);
+  g.fillCircle(12, 14, 3);
+  g.fillCircle(20, 14, 3);
+  g.fillRect(13, 23, 2, 5);
+  g.fillRect(17, 23, 2, 5);
+  g.generateTexture(TEX.killMarker, 32, 30);
+  g.clear();
+
   // --- スティック ---
   g.fillStyle(0xffffff, 0.08);
   g.fillCircle(80, 80, 78);
@@ -87,4 +171,16 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.strokeCircle(40, 40, 38);
   g.generateTexture(TEX.knob, 80, 80);
   g.destroy();
+
+  // --- 被弾時に画面の縁を染めるグラデーション ---
+  const vignette = scene.textures.createCanvas(TEX.vignette, 128, 128);
+  if (vignette) {
+    const ctx = vignette.getContext();
+    const grad = ctx.createRadialGradient(64, 64, 34, 64, 64, 88);
+    grad.addColorStop(0, 'rgba(255,40,30,0)');
+    grad.addColorStop(1, 'rgba(255,40,30,1)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+    vignette.refresh();
+  }
 }

@@ -77,6 +77,19 @@ g[35][37] = 'E';
 // 初期位置
 g[37][2] = 'P';
 
+// 敵の小隊(タイル座標と人数)。中央ほど人数が多い
+const squads = [
+  { tx: 9, ty: 25, count: 3 },
+  { tx: 26, ty: 33, count: 3 },
+  { tx: 10, ty: 15, count: 3 },
+  { tx: 18, ty: 24, count: 4 },
+  { tx: 28, ty: 19, count: 4 },
+  { tx: 25, ty: 10, count: 3 },
+];
+for (const s of squads) {
+  if (g[s.ty][s.tx] === '#') throw new Error(`squad at ${s.tx},${s.ty} is inside a wall`);
+}
+
 const rows = g.map((r) => r.join(''));
 const out = {
   version: 1,
@@ -92,6 +105,7 @@ const out = {
     E: 'extract',
     P: 'spawn',
   },
+  squads,
   rows,
 };
 process.stdout.write(JSON.stringify(out, null, 2) + '\n');

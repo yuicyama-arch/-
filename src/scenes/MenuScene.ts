@@ -28,7 +28,7 @@ export class MenuScene extends Phaser.Scene {
     this.tweens.add({ targets: tap, alpha: 0.3, duration: 700, yoyo: true, repeat: -1 });
 
     this.add
-      .text(width / 2, height - 24, 'M1: 操作の土台(移動 / 照準 / 壁 / 茂み)', {
+      .text(width / 2, height - 24, 'M2: 撃ち味の初版(射撃 / リロード / グラント小隊)', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '13px',
         color: '#9aa4b2',

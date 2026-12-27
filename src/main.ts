@@ -38,4 +38,6 @@ const config: Phaser.Types.Core.GameConfig = {
   scene: [BootScene, MenuScene, LoadoutScene, RaidScene, ResultScene],
 };
 
-new Phaser.Game(config);
+const game = new Phaser.Game(config);
+// 開発サーバーでだけ、ブラウザのコンソールから状態を確認できるようにする
+if (import.meta.env.DEV) Object.assign(window, { game });

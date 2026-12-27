@@ -1,37 +1,64 @@
 import Phaser from 'phaser';
-import { PLAYER, STEALTH } from '../config/balance';
+import { FEEL, PLAYER, STEALTH, type WeaponDef } from '../config/balance';
 import type { ControlState } from '../input/TouchControls';
+import type { BulletTarget } from '../logic/Bullets';
+import { Weapon } from '../logic/Weapon';
 import { TEX } from '../world/Textures';
 
+/** 銃を持つ位置(本体中心からの距離 px) */
+const GUN_OFFSET = 13;
+
 /**
- * プレイヤー。移動・向き・茂みステルスを扱う。
+ * プレイヤー。移動・向き・体力・茂みステルスを扱う。
  * 物理は Arcade の円ボディ(壁の角を滑らかに抜けるため)。
  */
-export class Player extends Phaser.Physics.Arcade.Sprite {
+export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget {
   declare body: Phaser.Physics.Arcade.Body;
+
+  readonly team = 'player';
+  readonly hitRadius = PLAYER.radius;
+  readonly weapon: Weapon;
 
   /** 向き(ラジアン)。照準中は照準方向、それ以外は移動方向 */
   facing = 0;
-  /** 茂みに隠れている */
-  hidden = false;
-  hp = PLAYER.hp;
+  /** 茂みの中にいる */
+  inBush = false;
+  hp: number = PLAYER.hp;
 
+  private readonly gun: Phaser.GameObjects.Image;
+  private kick = 0;
+  /** 最後に撃った・撃たれてからの時間 */
+  private calmMs = 0;
+  private revealMs = 0;
   private fadeTween?: Phaser.Tweens.Tween;
 
-  constructor(scene: Phaser.Scene, x: number, y: number) {
+  constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, x: number, y: number, weapon: WeaponDef) {
     super(scene, x, y, TEX.player);
-    scene.add.existing(this);
+    this.weapon = new Weapon(weapon);
+    layer.add(this);
     scene.physics.add.existing(this);
 
     const r = PLAYER.radius;
     this.body.setCircle(r, this.width / 2 - r, this.height / 2 - r);
     this.body.setCollideWorldBounds(true);
     this.setDepth(10);
+
+    this.gun = scene.add.image(x, y, TEX.gun).setDepth(10.5);
+    layer.add(this.gun);
+  }
+
+  get alive(): boolean {
+    return this.hp > 0;
+  }
+
+  /** 敵から見えない状態か */
+  get concealed(): boolean {
+    return this.inBush && this.revealMs <= 0;
   }
 
   /** 入力を速度と向きに反映する */
   applyControls(c: ControlState): void {
-    const speed = PLAYER.speed * c.moveMag;
+    const speed = PLAYER.speed * this.weapon.def.moveSpeedMul * c.moveMag;
     this.body.setVelocity(c.moveX * speed, c.moveY * speed);
 
     if (c.aiming) {
@@ -42,14 +69,51 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.setRotation(this.facing);
   }
 
+  /** 時間経過による回復・反動の戻り */
+  tick(dtMs: number): void {
+    this.calmMs += dtMs;
+    this.revealMs -= dtMs;
+    this.kick *= Math.exp((-FEEL.gunKickDecay * dtMs) / 1000);
+    if (this.calmMs >= PLAYER.regenDelayMs) {
+      this.hp = Math.min(PLAYER.hp, this.hp + (PLAYER.regenPerSec * dtMs) / 1000);
+    }
+  }
+
+  onFired(): void {
+    this.calmMs = 0;
+    this.revealMs = STEALTH.revealOnFireMs;
+    this.kick = FEEL.gunKick;
+  }
+
+  takeDamage(amount: number): void {
+    this.calmMs = 0;
+    this.hp = Math.max(0, this.hp - amount);
+  }
+
+  die(): void {
+    this.body.stop();
+    this.body.enable = false;
+    this.setVisible(false);
+    this.gun.setVisible(false);
+  }
+
+  /** 物理の移動が反映された後に呼び、銃を本体に追従させる */
+  syncGun(): void {
+    const d = GUN_OFFSET - this.kick;
+    this.gun
+      .setPosition(this.x + Math.cos(this.facing) * d, this.y + Math.sin(this.facing) * d)
+      .setRotation(this.facing)
+      .setAlpha(this.alpha);
+  }
+
   /** 茂み判定の結果を受け取り、透明度を切り替える */
-  setHidden(hidden: boolean): void {
-    if (hidden === this.hidden) return;
-    this.hidden = hidden;
+  setInBush(inBush: boolean): void {
+    if (inBush === this.inBush) return;
+    this.inBush = inBush;
     this.fadeTween?.stop();
     this.fadeTween = this.scene.tweens.add({
       targets: this,
-      alpha: hidden ? STEALTH.bushAlpha : 1,
+      alpha: inBush ? STEALTH.bushAlpha : 1,
       duration: STEALTH.bushFadeMs,
       ease: 'Quad.easeOut',
     });
