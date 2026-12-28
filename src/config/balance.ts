@@ -540,99 +540,57 @@ export const MARKSMAN = {
 // ---------------------------------------------------------------------------
 export type SpotArea = 'center' | 'outer' | 'sniper';
 
-export interface Squad {
-  area: SpotArea;
-  members: readonly EnemyKind[];
-}
+/** 敵1体と、その敵が出始めるレベル。以降のレベルには必ず出る */
+export type EnemyEntry = readonly [kind: EnemyKind, fromLevel: number];
 
-/** 難易度の1段階 */
-export interface Difficulty {
-  /** 通算のラン回数がこれ以上になると、この段階になる */
-  fromRuns: number;
+/** レベル制。脱出に成功するたびに1つ上がり、失敗しても下がらない */
+export const LEVELS: {
+  readonly max: number;
+  readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
+  readonly wave: readonly EnemyEntry[];
+  readonly atMax: { readonly damage: number; readonly reaction: number; readonly interval: number; readonly scrap: number };
+  readonly fromOldRuns: readonly { readonly runs: number; readonly level: number }[];
+} = {
+  max: 30,
   /** 敵の編成。中央ほど人数が多く、突進役も混ざる */
-  squads: readonly Squad[];
+  squads: [
+    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['grunt', 1], ['rusher', 3]] },
+    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['rusher', 1], ['rusher', 8]] },
+    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['rusher', 5], ['grunt', 12]] },
+    { area: 'center', members: [['grunt', 20], ['grunt', 20], ['rusher', 22], ['grunt', 24]] },
+    { area: 'outer', members: [['grunt', 1], ['grunt', 1], ['grunt', 4], ['rusher', 14]] },
+    { area: 'outer', members: [['grunt', 1], ['grunt', 1], ['grunt', 9], ['rusher', 25]] },
+    { area: 'outer', members: [['grunt', 1], ['grunt', 1], ['rusher', 10], ['grunt', 28]] },
+    { area: 'sniper', members: [['marksman', 1]] },
+    { area: 'sniper', members: [['marksman', 6]] },
+    { area: 'sniper', members: [['marksman', 11]] },
+    { area: 'sniper', members: [['marksman', 17]] },
+  ],
   /** 脱出を始めた時に1回だけ湧く増援 */
-  wave: readonly EnemyKind[];
-}
-
-/** 難易度曲線。易しい順に並べる */
-export const DIFFICULTY: readonly Difficulty[] = [
-  {
-    fromRuns: 0,
-    squads: [
-      { area: 'center', members: ['grunt', 'grunt', 'grunt'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt'] },
-      { area: 'sniper', members: ['marksman'] },
-    ],
-    wave: ['grunt', 'rusher', 'grunt'],
+  wave: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26], ['rusher', 30]],
+  /**
+   * 最高レベルでの倍率。レベル1の 1倍から、1レベルごとに均等に変わる。
+   * 体力は変えない(武器を強化した分だけ早く倒せるように)。
+   * 避けるための合図(狙撃の予告線、殴る前の振りかぶり)と弾速も変えない
+   */
+  atMax: {
+    /** 敵の攻撃のダメージ */
+    damage: 1.35,
+    /** 発見してから交戦に入るまでの時間 */
+    reaction: 0.6,
+    /** 攻撃と攻撃の間の時間 */
+    interval: 0.7,
+    /** 箱と敵から出るスクラップの量 */
+    scrap: 2,
   },
-  {
-    fromRuns: 3,
-    squads: [
-      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-    ],
-    wave: ['grunt', 'rusher', 'grunt', 'grunt'],
-  },
-  {
-    fromRuns: 8,
-    squads: [
-      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-    ],
-    wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt'],
-  },
-  {
-    fromRuns: 16,
-    squads: [
-      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'grunt'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-    ],
-    wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt', 'grunt'],
-  },
-  {
-    fromRuns: 28,
-    squads: [
-      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'rusher', 'rusher'] },
-      { area: 'center', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'grunt', 'rusher'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'outer', members: ['grunt', 'grunt', 'rusher'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-      { area: 'sniper', members: ['marksman'] },
-    ],
-    wave: ['grunt', 'rusher', 'grunt', 'rusher', 'grunt', 'rusher', 'grunt'],
-  },
-];
+  /** レベル制の前のセーブ: 通算のラン回数がこれ以上なら、このレベルから始める(前の危険度に近い強さ) */
+  fromOldRuns: [
+    { runs: 28, level: 16 },
+    { runs: 16, level: 14 },
+    { runs: 8, level: 8 },
+    { runs: 3, level: 4 },
+  ],
+};
 
 /** 初回チュートリアル(場所は map01.json の tutorial) */
 export const TUTORIAL = {
