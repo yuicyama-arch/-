@@ -1,5 +1,5 @@
-/** 当たり判定の部位。limb は腕・手・脚・足で、当たった時のダメージが下がる */
-export type HitZone = 'body' | 'limb';
+/** 当たり判定の部位。head は頭(ダメージが上がる)、limb は腕・手・脚・足(下がる) */
+export type HitZone = 'head' | 'body' | 'limb';
 
 /** 体の1部位。2点を結ぶ太さ r の線(2点が同じなら円)。座標はマップ上の px */
 export interface HitShape {

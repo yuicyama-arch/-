@@ -59,6 +59,11 @@ export const CONTROLS = {
   /** この比率未満の傾きは入力なし扱い(0〜1) */
   deadzone: 0.12,
   /**
+   * 離すと撃つ武器の、右スティックの中心の円(可動半径に対する比率)。画面にも輪で出す。
+   * 円から出さずに離すとオートエイム、一度出してから戻して離すと、撃つのをやめる
+   */
+  releaseCenter: 0.4,
+  /**
    * 左スティック: 指が可動半径を超えたらベースが指を追いかける(フローティング)。
    * 遠くまで指を動かしても入力が途切れないようにするため。
    */
@@ -368,7 +373,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 700,
     pierces: true,
-    tapError: 4.5,
+    tapError: 12,
     fireOnRelease: true,
     chargeMs: 200,
     quickPower: 0.75,
@@ -457,7 +462,9 @@ export const RIGS = {
 
 /** 弾の当たり判定。形は RIGS の hit と脚の骨組みで決まり、動く絵にそのまま重なる */
 export const HIT = {
-  /** 腕・手・脚・足に当たった時のダメージの倍率。胴と頭は 1 倍 */
+  /** 頭に当たった時のダメージの倍率(ヘッドショット)。自分で狙って撃った弾だけ。オートエイムと敵の弾は胴と同じ */
+  headDamage: 1.5,
+  /** 腕・手・脚・足に当たった時のダメージの倍率。胴は 1 倍 */
   limbDamage: 0.8,
   /** 敵の弾が自機に当たった時の倍率。判定が全身に広がって当たりやすくなった分の埋め合わせ */
   bulletToPlayer: 0.8,
@@ -889,6 +896,9 @@ export const SOUND = {
   melee: 0.6,
   shell: 0.5,
   hit: 0.38,
+  /** ヘッドショットの命中音: 音量の倍率と、音の高さ(100 で半音) */
+  headGain: 1.5,
+  headDetune: 350,
   kill: 1.1,
   wall: 0.3,
   hurt: 0.6,

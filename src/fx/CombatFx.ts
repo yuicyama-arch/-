@@ -3,9 +3,11 @@ import { FEEL } from '../config/balance';
 import type { Bullet } from '../logic/Bullets';
 import { resolution } from '../ui/view';
 import { KILL_FX_TEX_SIZE, TEX } from '../world/Textures';
+import type { HitZone } from '../logic/HitShapes';
 
 const TINT = {
   hit: 0xffffff,
+  head: 0xffd84a,
   kill: 0xff4b3a,
   killFlash: 0xfff0c8,
   killRing: 0xffb04a,
@@ -14,6 +16,13 @@ const TINT = {
   playerTracer: 0xffe9a8,
   enemyTracer: 0xff6a55,
 } as const;
+
+/** 当たった部位を見分けられるよう、頭は大きく黄色、手足は小さく灰色で出す */
+const DAMAGE_TEXT: Record<HitZone, { color: string; scale: number }> = {
+  head: { color: '#ffd84a', scale: 1.35 },
+  body: { color: '#ffffff', scale: 1 },
+  limb: { color: '#aeb8c6', scale: 0.8 },
+};
 
 export interface ShotLook {
   /** 銃口までの距離(px) */
@@ -172,18 +181,17 @@ export class CombatFx {
     this.spray(this.sparks, x, y, Math.atan2(-dy, -dx), 55, FEEL.wallSparks);
   }
 
-  enemyHit(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number, limb: boolean): void {
+  enemyHit(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number, zone: HitZone): void {
     this.spray(this.blood, x, y, Math.atan2(dy, dx), 35, FEEL.bloodSparks);
-    this.marker(this.hitMarkers, x, y, TINT.hit, FEEL.hitMarkerMs);
-    // 手足に当たって減った時は、数字を小さく灰色にして見分けられるようにする
-    if (limb) this.damageText(target, volley, x, y, damage, '#aeb8c6', 0.8);
-    else this.damageText(target, volley, x, y, damage, '#ffffff', 1);
+    this.marker(this.hitMarkers, x, y, zone === 'head' ? TINT.head : TINT.hit, FEEL.hitMarkerMs);
+    const { color, scale } = DAMAGE_TEXT[zone];
+    this.damageText(target, volley, x, y, damage, color, scale);
   }
 
-  enemyKilled(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number): void {
+  enemyKilled(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number, headshot: boolean): void {
     this.spray(this.blood, x, y, Math.atan2(dy, dx), 60, FEEL.killSparks);
     this.marker(this.hitMarkers, x, y, TINT.kill, FEEL.killMarkerMs);
-    this.damageText(target, volley, x, y, damage, '#ff6a55', 1.35);
+    this.damageText(target, volley, x, y, damage, headshot ? DAMAGE_TEXT.head.color : '#ff6a55', headshot ? 1.6 : 1.35);
 
     this.expand(this.killFlashes, x, y, TINT.killFlash, FEEL.killFlashSize, FEEL.killFlashMs);
     this.expand(this.killRings, x, y, TINT.killRing, FEEL.killRingSize, FEEL.killRingMs);
