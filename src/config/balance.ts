@@ -669,12 +669,9 @@ export const SOUND = {
   shotEnemy: 0.5,
   shotSniper: 0.8,
   laser: 0.4,
-  rusherCry: 0.85,
-  rusherDie: 0.8,
-  gruntSpot: 0.8,
-  gruntDie: 0.75,
-  marksmanSpot: 0.8,
-  marksmanDie: 0.75,
+  gruntDie: 0.3,
+  rusherDie: 0.3,
+  marksmanDie: 0.3,
   melee: 0.6,
   shell: 0.4,
   hit: 0.5,
@@ -700,8 +697,6 @@ export const SOUND = {
   deploy: 0.6,
   /** この距離(px)で敵の銃声が聞こえなくなる */
   hearRange: 900,
-  /** 発見の声が続けて重ならないようにする間隔 */
-  spotVoiceGapMs: 700,
   /** 倒れる声を、キル音の打撃より少し遅らせる秒数 */
   dieVoiceDelay: 0.07,
   /** 横にこの距離(px)離れると、左右の振り分けが最大になる。最大でも片側だけにはしない(0〜1) */

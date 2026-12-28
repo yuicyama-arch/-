@@ -6,7 +6,7 @@
 | 使った素材 | 作者 | 使い道 | 入手先 |
 |---|---|---|---|
 | The Free Firearm Sound Library(Prepared SFX Library.7z) | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney | 銃声すべて | https://opengameart.org/content/the-free-firearm-sound-library |
-| Male Grunt/Yelling Sounds(yelling sounds.zip) | HaelDB | 敵の声(仮)。CC0 と OGA-BY 3.0 のどちらかを選べるうち、CC0 で使用 | https://opengameart.org/content/male-gruntyelling-sounds |
+| 80 CC0 creature SFX(80-CC0-creature-SFX_0.zip) | rubberduck | 敵が倒れる時の声(仮) | https://opengameart.org/content/80-cc0-creature-sfx |
 | Gun Reload Sounds(assaultriflereload1.wav, shotguncock.wav) | SpringySpringo | AR と SG の銃声に重ねる金具の音 | https://opengameart.org/content/gun-reload-sounds |
 | Handgun Reload Sound Effect(reload.wav) | zer0_sol | SMG の銃声に重ねる金具の音 | https://opengameart.org/content/handgun-reload-sound-effect |
 | Punch(qubodupPunch.7z) | Iwan 'qubodup' Gabovitch | キル音の打撃 | https://opengameart.org/content/punch |
@@ -20,7 +20,7 @@
   Prepared SFX Library/   (Prepared SFX Library.7z を展開したもの)
   punch/                  (qubodupPunch.7z を展開したもの)
   bfh/                    (sfx_breaking_and_falling.zip を展開したもの)
-  yelling sounds/         (yelling sounds.zip を展開したもの)
+  creature/               (80-CC0-creature-SFX_0.zip を展開したもの)
   mech/                   (assaultriflereload1_0.wav, shotguncock_0.wav, reload.wav)
   metal/                  (clink1_0.wav, clink2.wav, clink3.wav)
 ```
