@@ -48,7 +48,7 @@ const STATS: { label: string; value: (w: WeaponDef) => number }[] = [
 /** 棒の長さの基準。強化しても、ほかの武器の棒が縮まないように最大レベルで揃える */
 const STAT_MAX = STATS.map(({ value }) => Math.max(...WEAPON_IDS.map((id) => value(weaponAt(id, MAX_LEVEL)))));
 
-const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
+const percent = (ratio: number) => `${Number((ratio * 100).toFixed(1))}%`;
 
 /**
  * 倉庫とロードアウト。武器の解放・強化と、出撃する武器の選択を1画面で行う。

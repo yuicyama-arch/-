@@ -23,6 +23,8 @@ export interface ControlState {
   aimTap: boolean;
   /** 右側に指を置いたまま動かしていない(離すと aimTap になる)。ためが要る武器の時だけ */
   aimHold: boolean;
+  /** 右側に指を置いている。狙いを中心へ戻しても、離すまではためを保つ。ためが要る武器の時だけ */
+  charging: boolean;
   /** 狙いをつけたまま指を離した。中心へ戻してから離した時は false(撃つのをやめられる)。ためが要る武器の時だけ */
   aimRelease: boolean;
 }
@@ -49,6 +51,7 @@ export class TouchControls {
     firing: false,
     aimTap: false,
     aimHold: false,
+    charging: false,
     aimRelease: false,
   };
 
@@ -168,6 +171,7 @@ export class TouchControls {
     s.firing = !this.holdToCharge && this.right.active && !maybeTap;
     s.aimTap = this.right.consumeTap();
     s.aimHold = this.holdToCharge && maybeTap;
+    s.charging = this.holdToCharge && this.right.held;
     s.aimRelease = this.right.consumeTiltRelease() && this.holdToCharge;
     this.left.consumeTap();
   }

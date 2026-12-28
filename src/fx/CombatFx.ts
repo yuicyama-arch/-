@@ -223,7 +223,7 @@ export class CombatFx {
 
   shake(s: { px: number; ms: number }): void {
     const cam = this.scene.cameras.main;
-    // 弱い揺れ(発砲)で強い揺れ(キル・被弾)を打ち消さない
+    // 弱い揺れ(キル)で強い揺れ(被弾)を打ち消さない
     if (cam.shakeEffect.isRunning && s.px < this.shakePx) return;
     this.shakePx = s.px;
     cam.shake(s.ms, new Phaser.Math.Vector2(s.px / cam.width, s.px / cam.height), true);

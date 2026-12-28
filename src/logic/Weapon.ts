@@ -69,11 +69,6 @@ export class Weapon {
     return this.charging ? Math.min(1, this.chargedMs / this.def.chargeMs) : 0;
   }
 
-  /** 撃たずにためをやめる */
-  cancelCharge(): void {
-    this.chargedMs = 0;
-  }
-
   /** 1回の装填にかかる時間 */
   private get reloadStepMs(): number {
     return this.def.reloadPerShell ? this.def.reloadMs / this.def.magazine : this.def.reloadMs;
