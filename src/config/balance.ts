@@ -420,14 +420,14 @@ export type EnemyKind = 'grunt' | 'rusher' | 'marksman';
 
 /**
  * キャラの絵の組み立て(px)。絵は右向き。shoulder(肩)・hip(腰)・scarf(首)は当たり判定の中心から見た位置、
- * neck は頭が回る軸、muzzle は肩から見た銃口、thigh と shin は太ももとすねの長さ、armSway は走る時に腕を振る角度(度)。
+ * neck は頭が回る軸、muzzle は肩から見た銃口、boreTilt は腕の絵の中で銃身が下を向いている角度(度)、thigh と shin は太ももとすねの長さ、armSway は走る時に腕を振る角度(度)。
  * 自機の銃口の x は、武器の barrel を使う。
  * tip は、狙いの線から外れた所にある武器の先(体の中心から見た位置)。
  * hit は弾の当たり判定。head は首から、torso は体の中心から、arm は肩から見た位置で、[始点 x, y, 終点 x, y, 太さ(半径)]
  */
 export const RIGS = {
   player: {
-    shoulder: { x: -6, y: -3 }, muzzle: { x: 56, y: -1 }, neck: { x: 3, y: -12.3 }, hip: { x: -4.7, y: 12.3 }, thigh: 12.8, shin: 12.5, armSway: 0, scarf: { x: -5.3, y: -12.7 },
+    shoulder: { x: -6, y: -3 }, muzzle: { x: 56, y: -1 }, boreTilt: 0, neck: { x: 3, y: -12.3 }, hip: { x: -4.7, y: 12.3 }, thigh: 12.8, shin: 12.5, armSway: 0, scarf: { x: -5.3, y: -12.7 },
     hit: {
       head: [{ x: 3.5, y: -2, r: 8 }],
       torso: [[-4, -4, 1, -2, 8], [-4, 8, -3, 10, 7]],
@@ -435,7 +435,7 @@ export const RIGS = {
     },
   },
   grunt: {
-    shoulder: { x: 0.5, y: 0 }, muzzle: { x: 40, y: -3.4 }, neck: { x: 2.7, y: -11.8 }, hip: { x: -3, y: 15 }, thigh: 13.5, shin: 13.1, armSway: 0,
+    shoulder: { x: 0.5, y: 0 }, muzzle: { x: 40, y: -3.4 }, boreTilt: 7, neck: { x: 2.7, y: -11.8 }, hip: { x: -3, y: 15 }, thigh: 13.5, shin: 13.1, armSway: 0,
     hit: {
       head: [{ x: 1.5, y: -1, r: 7.5 }],
       torso: [[-5, -3, 2, 1, 8], [-5, 11, -4, 14, 7.5]],
@@ -443,7 +443,7 @@ export const RIGS = {
     },
   },
   rusher: {
-    shoulder: { x: -1.2, y: -1.7 }, muzzle: { x: 40, y: 0 }, tip: { x: 49, y: -33 }, neck: { x: 2.7, y: -13.7 }, hip: { x: -3, y: 13.3 }, thigh: 13.5, shin: 12.5, armSway: 9,
+    shoulder: { x: -1.2, y: -1.7 }, muzzle: { x: 40, y: 0 }, boreTilt: 0, tip: { x: 49, y: -33 }, neck: { x: 2.7, y: -13.7 }, hip: { x: -3, y: 13.3 }, thigh: 13.5, shin: 12.5, armSway: 9,
     hit: {
       head: [{ x: 2, y: -0.5, r: 7.5 }],
       torso: [[-6, -4, 2, 0, 8.5], [-6, 10, -5, 13, 8]],
@@ -451,7 +451,7 @@ export const RIGS = {
     },
   },
   marksman: {
-    shoulder: { x: -1.2, y: 0.9 }, muzzle: { x: 63, y: -4.9 }, neck: { x: 2, y: -12 }, hip: { x: -3, y: 15.7 }, thigh: 13.5, shin: 13.1, armSway: 0,
+    shoulder: { x: -1.2, y: 0.9 }, muzzle: { x: 63, y: -4.9 }, boreTilt: 0, neck: { x: 2, y: -12 }, hip: { x: -3, y: 15.7 }, thigh: 13.5, shin: 13.1, armSway: 0,
     hit: {
       head: [{ x: 1.5, y: 0, r: 7.5 }],
       torso: [[-5, -2, 1, 2, 8], [-5, 12, -4, 15, 7.5]],
@@ -835,6 +835,8 @@ export const FEEL = {
   gunCheck: 90,
   gunGap: 3,
   gunTurnSpeed: 18,
+  /** 狙撃の予告線と銃のずれがこの角度(ラジアン)より小さければ、すぐに合わせる */
+  laserSnap: 0.1,
 
   muzzleFlashMs: 45,
   hitFlashMs: 55,

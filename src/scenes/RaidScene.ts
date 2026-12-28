@@ -406,7 +406,8 @@ export class RaidScene extends Phaser.Scene {
 
   /** 敵のいる方向(ぶれを除く)。動く先は見越さないので、横に動く敵や遠い敵には外れやすい */
   private angleTo(e: Enemy): number {
-    return Math.atan2(e.y - this.player.y, e.x - this.player.x);
+    const { x, y, rig } = this.player;
+    return rig.aimAt(Math.atan2(e.y - y, e.x - x), Math.hypot(e.x - x, e.y - y));
   }
 
   /** 画面に見えていて、射程内で、壁に遮られていない最寄りの敵 */
@@ -577,7 +578,8 @@ export class RaidScene extends Phaser.Scene {
     const p = this.player;
     const { weapon } = p;
     const { def } = weapon;
-    const barrel = this.muzzle(p.x, p.y, p.facing, p.rig.reach(p.facing));
+    const from = p.rig.bore(p.facing);
+    const barrel = this.muzzle(from.x, from.y, p.facing, from.reach);
     this.volley++;
     // オートエイムは、狙わなくても頭に当たることがあるので、ヘッドショットにしない
     const headshots = this.tapFire.target === null;
@@ -585,8 +587,8 @@ export class RaidScene extends Phaser.Scene {
       const angle = p.facing + weapon.aimOffset(i, Math.random);
       this.bullets.spawn({
         team: 'player',
-        x: p.x,
-        y: p.y,
+        x: from.x,
+        y: from.y,
         dx: Math.cos(angle),
         dy: Math.sin(angle),
         speed: def.bulletSpeed,
@@ -602,7 +604,7 @@ export class RaidScene extends Phaser.Scene {
     }
     weapon.recoil();
     p.onFired();
-    this.fx.shot(p.x, p.y, p.facing, { barrel, flash: def.flash, casing: true });
+    this.fx.shot(from.x, from.y, p.facing, { barrel, flash: def.flash, casing: true });
     playSfx(this, SHOT_SFX[def.id]);
 
     if (def.noiseRange > 0) {
@@ -635,7 +637,7 @@ export class RaidScene extends Phaser.Scene {
       }
       switch (intent.action) {
         case 'shoot':
-          this.enemyShoot(e, intent.angle);
+          this.enemyShoot(e, intent.angle, intent.range);
           break;
         case 'aim':
           this.playAt('laser', e.x, e.y, { detune: 0 });
@@ -652,14 +654,16 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
-  private enemyShoot(e: Enemy, angle: number): void {
+  private enemyShoot(e: Enemy, aim: number, distance: number): void {
+    const angle = e.aimShot(aim, distance);
     const sniper = e.kind === 'marksman';
     const gun = sniper ? MARKSMAN : GRUNT;
-    const barrel = this.muzzle(e.x, e.y, angle, e.rig.reach(angle));
+    const from = e.rig.bore(angle);
+    const barrel = this.muzzle(from.x, from.y, angle, from.reach);
     this.bullets.spawn({
       team: 'enemy',
-      x: e.x,
-      y: e.y,
+      x: from.x,
+      y: from.y,
       dx: Math.cos(angle),
       dy: Math.sin(angle),
       speed: gun.bulletSpeed,
@@ -672,7 +676,7 @@ export class RaidScene extends Phaser.Scene {
       barrel,
       tail: sniper ? BULLET.sniperTracer : BULLET.enemyTracer,
     });
-    this.fx.shot(e.x, e.y, angle, { barrel, flash: sniper ? 1.2 : 0.75, casing: false });
+    this.fx.shot(from.x, from.y, angle, { barrel, flash: sniper ? 1.2 : 0.75, casing: false });
     this.playAt(sniper ? 'shotSniper' : 'shotEnemy', e.x, e.y);
   }
 
@@ -787,9 +791,9 @@ export class RaidScene extends Phaser.Scene {
     g.clear();
     if (time > this.aimLineHideAt || !this.player.alive) return;
 
-    const { x, y, weapon, rig } = this.player;
+    const { weapon, rig } = this.player;
     const { aimAngle } = this;
-    const barrel = rig.reach(aimAngle);
+    const { x, y, reach: barrel } = rig.bore(aimAngle);
     const hit = this.map.raycastWall(x, y, Math.cos(aimAngle), Math.sin(aimAngle), CONTROLS.aimLineLength);
 
     // 反動で広がった拡散の幅。連射で開き、離すと閉じる
@@ -820,11 +824,15 @@ export class RaidScene extends Phaser.Scene {
     for (const e of this.enemies) {
       const { laser } = e.brain;
       if (!laser) continue;
-      const end = this.map.raycastWall(e.x, e.y, Math.cos(laser.angle), Math.sin(laser.angle), MARKSMAN.range);
+      const angle = e.rig.aimAt(laser.angle, laser.range);
+      const { x, y, reach } = e.rig.bore(angle);
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      const end = this.map.raycastWall(x, y, dx, dy, MARKSMAN.range);
       const blink = laser.locked && Math.floor(time / 45) % 2 === 0;
       g.lineStyle(1.5 + laser.progress * 2.5, blink ? 0xffffff : 0xff3b30, 0.35 + laser.progress * 0.6);
-      const from = Math.min(e.rig.reach(laser.angle), Math.hypot(end.x - e.x, end.y - e.y));
-      g.lineBetween(e.x + Math.cos(laser.angle) * from, e.y + Math.sin(laser.angle) * from, end.x, end.y);
+      const from = Math.min(reach, Math.hypot(end.x - x, end.y - y));
+      g.lineBetween(x + dx * from, y + dy * from, end.x, end.y);
     }
   }
 

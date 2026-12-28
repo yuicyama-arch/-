@@ -68,7 +68,15 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
   step(dtMs: number, player: PlayerView): EnemyIntent {
     const intent = this.brain.step(dtMs, this, player);
     this.body.setVelocity(intent.vx + this.pushX, intent.vy + this.pushY);
-    this.shownFacing = turnToward(this.shownFacing, this.brain.facing, dtMs);
+    const { laser } = this.brain;
+    if (laser) {
+      // 予告線と銃身がずれて見えないよう、向き終えたら線にぴったり合わせる
+      const aim = this.rig.aimAt(laser.angle, laser.range);
+      const off = Math.abs(Phaser.Math.Angle.Wrap(aim - this.shownFacing));
+      this.shownFacing = off < FEEL.laserSnap ? aim : turnToward(this.shownFacing, aim, dtMs);
+    } else {
+      this.shownFacing = turnToward(this.shownFacing, this.brain.facing, dtMs);
+    }
     // 撃たれて押された分は、脚の動きに含めない
     this.rig.walk(intent.vx, intent.vy, dtMs);
     this.strike = intent.action === 'swing' || intent.action === 'melee' ? 1 : this.strike * Math.exp((-FEEL.clubDecay * dtMs) / 1000);
@@ -83,6 +91,12 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
       if (this.flashMs <= 0) this.rig.clearTint();
     }
     return intent;
+  }
+
+  /** 狙った点を銃身の線が通る向きへ銃を向け、その向きを返す */
+  aimShot(angle: number, range: number): number {
+    this.shownFacing = this.rig.aimAt(angle, range);
+    return this.shownFacing;
   }
 
   /** 物理の移動が反映された後に呼び、体の絵を追従させる */
