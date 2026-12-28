@@ -17,9 +17,9 @@ export interface EnemyIntent {
   vy: number;
   /**
    * このフレームで起きたこと。shoot は angle の方向へ発砲、swing は空振り、melee は命中。
-   * aim は狙撃の予告開始、charge は突進開始(どちらも音の合図用)
+   * aim は狙撃の予告開始(音の合図用)
    */
-  action: 'none' | 'shoot' | 'swing' | 'melee' | 'aim' | 'charge';
+  action: 'none' | 'shoot' | 'swing' | 'melee' | 'aim';
   angle: number;
   /** このフレームで新たに発見した(小隊への伝達と「!」表示用) */
   spotted: boolean;
@@ -282,7 +282,6 @@ class RusherBrain extends EnemyBrain {
   protected beginCombat(): void {
     this.windupMs = 0;
     this.recoverMs = 0;
-    this.intent.action = 'charge';
   }
 
   protected combat(dtMs: number, self: Point, visible: boolean): void {

@@ -137,8 +137,9 @@ def layer(files, gain, *, rate=1.0, low=None, high=None, at=0.0, skip=0.0, even=
     return dict(files=files, gain=gain, rate=rate, low=low, high=high, at=at, skip=skip, even=even, length=length)
 
 
-def gun(name, seconds, takes, over, *layers):
-    """実際の録音だけを重ねて、1つの銃声にする。電子音は足さない"""
+def gun(name, seconds, takes, over, *layers, weight=None):
+    """実際の録音だけを重ねて、1つの銃声にする。電子音は足さない。
+    weight は (境目のHz, 倍率)。境目より上の高音を抑え、重心を下げる"""
     for i in range(takes):
         mixed = np.zeros(int(seconds * RATE))
         for spec in layers:
@@ -156,6 +157,8 @@ def gun(name, seconds, takes, over, *layers):
             start = int(spec['at'] * RATE)
             n = min(len(seg), len(mixed) - start)
             mixed[start : start + n] += seg[:n] * spec['gain']
+        if weight:
+            mixed = shelf(mixed, *weight)
         out = limit(mixed, over)
         print(f'{name}_{i}  大きさ {phone_level(out * 0.95 / np.abs(out).max()):5.1f}dB')
         save(f'{name}_{i}', out)
@@ -164,35 +167,42 @@ def gun(name, seconds, takes, over, *layers):
 def guns():
     ak = [(f'{LIB}/AK-47/C_28P.wav', t, 0) for t in (0.61, 3.25, 6.02, 9.15)]
     ar15 = [(f'{LIB}/AR-15/D_32P.wav', t, 1) for t in (0.70, 5.65)]
-    # ライノ: AR-15 の鋭さに、低く落とした AK-47 の太さと、重い金具の音
-    gun('shotAr', 0.55, 4, 11,
-        layer(ar15, 1.0),
-        layer(ak, 1.1, rate=0.72, high=2600),
-        layer([(f'{LIB}/AK-47/C_31P.wav', 0.33, 0), (f'{LIB}/AK-47/C_31P.wav', 4.41, 1)], 1.0, skip=0.10, even=0.6, at=0.006),
-        layer([('mech/assaultriflereload1_0.wav', 0.28, 0)], 0.13, rate=0.85, low=500, at=0.04, length=0.09))
+    slug = [(f'{LIB}/Mossberg/N_30P.wav', 1.69, 0), (f'{LIB}/Mossberg/N_30P.wav', 4.96, 0)]
+    # ライノ: 低く落とした AK-47 を主役に、散弾銃の太い低音と、重い金具の音
+    gun('shotAr', 0.6, 4, 13,
+        layer(ar15, 0.7, rate=0.82),
+        layer(ak, 1.5, rate=0.58, high=2200),
+        layer(slug, 0.9, rate=0.5, high=900),
+        layer([(f'{LIB}/AK-47/C_31P.wav', 0.33, 0), (f'{LIB}/AK-47/C_31P.wav', 4.41, 1)], 1.3, rate=0.8, skip=0.12, even=0.6, at=0.006),
+        layer([('mech/assaultriflereload1_0.wav', 0.28, 0)], 0.12, rate=0.7, low=350, at=0.045, length=0.1),
+        weight=(1800, 0.55))
     ppsh = [(f'{LIB}/PPSh/P_30P.wav', t, 0) for t in (0.98, 4.40, 8.26, 11.44)]
-    # ホーネット: 高めに上げた短機関銃に、遊底の細かい金属音を重ねて、羽音のような唸りにする
-    gun('shotSmg', 0.32, 4, 10,
-        layer(ppsh, 1.0, rate=1.12),
-        layer([(f'{LIB}/Walther PPQ/X_39P.wav', t, 0) for t in (1.40, 6.44, 10.66)], 0.7, low=300),
-        layer(ppsh, 0.35, rate=1.12, at=0.0065, low=900),
-        layer(ppsh, 0.22, rate=1.12, at=0.013, low=900),
-        layer([(f'{LIB}/Carl Gustav M45/G_20P.wav', 0.34, 0), (f'{LIB}/Carl Gustav M45/G_20P.wav', 2.25, 0)], 1.1, skip=0.17, even=0.75, at=0.005),
-        layer([('mech/reload.wav', 1.08, 0)], 0.16, rate=1.35, low=1500, at=0.028, length=0.045))
+    # ホーネット: 短機関銃を低めにし、ずらして重ねた音と遊底の細かい金属音で、羽音のような唸りにする
+    gun('shotSmg', 0.34, 4, 12,
+        layer(ppsh, 1.0, rate=0.85),
+        layer([(f'{LIB}/Walther PPQ/X_39P.wav', t, 0) for t in (1.40, 6.44, 10.66)], 1.1, rate=0.62, high=2400),
+        layer(ppsh, 0.3, rate=0.85, at=0.0085, low=500),
+        layer(ppsh, 0.2, rate=0.85, at=0.017, low=500),
+        layer([(f'{LIB}/Carl Gustav M45/G_20P.wav', 0.34, 0), (f'{LIB}/Carl Gustav M45/G_20P.wav', 2.25, 0)], 1.3, rate=0.8, skip=0.21, even=0.75, at=0.005),
+        layer([('mech/reload.wav', 1.08, 0)], 0.13, rate=1.1, low=1000, at=0.03, length=0.045),
+        weight=(2200, 0.6))
     # ブルドッグ: 12ゲージ2丁を重ね、片方を大きく落として吠えるような低さにする。最後にポンプを引く
-    gun('shotSg', 0.95, 4, 13,
-        layer([(f'{LIB}/Nova/O_21P.wav', 0.43, 1), (f'{LIB}/Nova/O_21P.wav', 3.46, 1)], 1.0),
-        layer([(f'{LIB}/Mossberg/N_30P.wav', 1.69, 0), (f'{LIB}/Mossberg/N_30P.wav', 4.96, 0)], 1.4, rate=0.55, high=2200),
-        layer([(f'{LIB}/Model 12/K_17P.wav', 0.90, 0), (f'{LIB}/Model 12/K_17P.wav', 7.05, 1)], 1.5, rate=0.85, skip=0.11, even=0.55, at=0.008),
-        layer([('mech/shotguncock_0.wav', 0.06, 0)], 0.14, low=250, at=0.40, length=0.3))
+    gun('shotSg', 1.0, 4, 15,
+        layer([(f'{LIB}/Nova/O_21P.wav', 0.43, 1), (f'{LIB}/Nova/O_21P.wav', 3.46, 1)], 0.8, rate=0.75),
+        layer(slug, 1.9, rate=0.42, high=1600),
+        layer([(f'{LIB}/Model 12/K_17P.wav', 0.90, 0), (f'{LIB}/Model 12/K_17P.wav', 7.05, 1)], 2.0, rate=0.62, skip=0.17, even=0.55, at=0.008),
+        layer([('mech/shotguncock_0.wav', 0.06, 0)], 0.13, rate=0.82, low=200, at=0.42, length=0.36),
+        weight=(1500, 0.5))
     mosin = [(f'{LIB}/Mosin Nagant/M_21P.wav', t, 1) for t in (1.03, 5.02, 9.15, 14.13)]
     far = f'{LIB}/Mosin Nagant/M_26P.wav'
-    # ヘロン: 鋭い一撃の後に、谷にこだまして遠ざかる長い響き
-    gun('shotDmr', 1.35, 4, 12,
-        layer(mosin, 1.0),
-        layer([(f'{LIB}/Tikka/W_29P.wav', 0.57, 1), (f'{LIB}/Tikka/W_29P.wav', 5.66, 1)], 0.9, rate=0.8, high=4000),
-        layer([(far, 1.14, 0), (far, 6.10, 0), (far, 10.74, 0)], 1.5, skip=0.12, even=0.4, at=0.008),
-        layer([(far, 6.10, 1), (far, 10.74, 1), (far, 1.14, 1)], 0.6, rate=0.9, skip=0.12, even=0.35, at=0.26, high=2200, length=1.1))
+    # ヘロン: 重い一撃の後に、谷にこだまして遠ざかる長い響き
+    gun('shotDmr', 1.4, 4, 14,
+        layer(mosin, 0.9, rate=0.8),
+        layer([(f'{LIB}/Tikka/W_29P.wav', 0.57, 1), (f'{LIB}/Tikka/W_29P.wav', 5.66, 1)], 1.5, rate=0.6, high=2600),
+        layer(slug, 0.9, rate=0.45, high=900),
+        layer([(far, 1.14, 0), (far, 6.10, 0), (far, 10.74, 0)], 1.9, rate=0.75, skip=0.16, even=0.4, at=0.008),
+        layer([(far, 6.10, 1), (far, 10.74, 1), (far, 1.14, 1)], 0.8, rate=0.7, skip=0.17, even=0.35, at=0.28, high=1800, length=1.1),
+        weight=(1800, 0.55))
     # 敵の銃は離れた録音だけを使い、高音を削って、自分の銃声と区別する
     sks = f'{LIB}/SKS/U_19P.wav'
     gun('shotEnemy', 0.5, 3, 9,
@@ -206,26 +216,27 @@ def guns():
 
 
 def voices():
-    """敵の声。(出力名, 元の録音, 再生の速さ, 最大の長さ)。敵の種類ごとに別の人の声を使う"""
+    """敵が倒れる時の声。(元の録音, 再生の速さ) の一覧。澄んでいて短く、高さが下がっていく声だけを使う"""
     picks = {
-        'gruntSpot': (['1yell6', '1yell7', '1yell14'], 0.92, 0.6),
-        'gruntDie': (['1yell3', '1yell5', '1yell11'], 0.92, 0.75),
-        'rusherCry': (['3yell1', '3yell2', '3yell9'], 0.84, 1.3),
-        'rusherDie': (['3yell5', '3yell8'], 0.82, 0.85),
-        'marksmanSpot': (['yell12', 'yell13'], 0.96, 0.6),
-        'marksmanDie': (['yell6', 'yell8'], 0.96, 0.75),
+        'gruntDie': [('cute_10', 1.3), ('cute_01', 1.05), ('cute_07', 1.15)],
+        # 体の大きいラッシャーは少し低く、小柄なマークスマンは高くする
+        'rusherDie': [('cute_09', 0.88), ('cute_02', 0.85)],
+        'marksmanDie': [('cute_04', 1.45), ('cute_01', 1.4)],
     }
-    for name, (files, rate, longest) in picks.items():
-        for i, file in enumerate(files):
-            data = load(f'yelling sounds/{file}.wav')
+    for name, files in picks.items():
+        for i, (file, rate) in enumerate(files):
+            data = load(f'creature/{file}.ogg')
             step = int(0.01 * RATE)
             level = np.sqrt((data[: len(data) // step * step].reshape(-1, step) ** 2).mean(1))
             loud = np.where(level > level.max() * 0.06)[0]
-            seg = repitch(data[max(0, loud[0] - 1) * step : (loud[-1] + 4) * step], rate)[: int(longest * RATE)]
-            # 銃声の中でも聞き取れるよう、低音を削り、声の芯(2〜4kHz)を少し持ち上げる
-            seg = shelf(band(seg, low=180), 2200, 1.6)
+            seg = data[max(0, loud[0] - 1) * step : (loud[-1] + 3) * step]
+            # 終わりに向けて再生を遅くし、力が抜けるように声を下げる
+            speeds = rate * np.linspace(1.12, 0.8, int(len(seg) / rate * 1.1))
+            at = np.cumsum(speeds)
+            seg = np.interp(at[at < len(seg) - 1], np.arange(len(seg)), seg)
+            seg = band(seg, low=200, high=6000)
             seg[: step // 2] *= np.linspace(0, 1, step // 2)
-            save(f'{name}_{i}', limit(seg, 6), fade=0.08)
+            save(f'{name}_{i}', seg, fade=0.06)
             print(f'{name}_{i}  {len(seg) / RATE:.2f}秒')
 
 

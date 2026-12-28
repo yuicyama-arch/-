@@ -14,11 +14,8 @@ export const SFX = {
   shotEnemy: 'sfx_shot_enemy',
   shotSniper: 'sfx_shot_sniper',
   laser: 'sfx_laser',
-  rusherCry: 'sfx_rusher_cry',
   rusherDie: 'sfx_rusher_die',
-  gruntSpot: 'sfx_grunt_spot',
   gruntDie: 'sfx_grunt_die',
-  marksmanSpot: 'sfx_marksman_spot',
   marksmanDie: 'sfx_marksman_die',
   melee: 'sfx_melee',
   shell: 'sfx_shell',
@@ -55,15 +52,15 @@ export const SHOT_SFX: Record<WeaponId, SfxName> = {
   dmr_heron: 'shotDmr',
 };
 
-/** 敵の声。ラッシャーは発見の直後に突進の雄叫びを上げるので、発見の声は出さない */
-export const VOICE_SFX: Record<EnemyKind, { spot: SfxName | null; die: SfxName }> = {
-  grunt: { spot: 'gruntSpot', die: 'gruntDie' },
-  rusher: { spot: null, die: 'rusherDie' },
-  marksman: { spot: 'marksmanSpot', die: 'marksmanDie' },
+/** 敵が倒れる時の声 */
+export const DIE_SFX: Record<EnemyKind, SfxName> = {
+  grunt: 'gruntDie',
+  rusher: 'rusherDie',
+  marksman: 'marksmanDie',
 };
 
 /** 録音だけで、合成音の代わりがないもの。声の合成は不自然なので、読み込めなければ鳴らさない */
-type RecordedOnly = 'rusherDie' | 'gruntSpot' | 'gruntDie' | 'marksmanSpot' | 'marksmanDie';
+type RecordedOnly = 'gruntDie' | 'rusherDie' | 'marksmanDie';
 
 /** 時刻 t(秒)の波形を返す関数。フィルタの状態を持つので、音ごとに作り直す */
 type Voice = (t: number) => number;
@@ -174,14 +171,6 @@ const VOICES: Record<Exclude<SfxName, RecordedOnly>, VoiceSpec> = {
         phase += (TAU * (520 + 620 * t * t)) / rate;
         return Math.sin(phase) * 0.45 * Math.min(1, t * 20) * (0.55 + 0.45 * Math.sin(TAU * (8 + 10 * t) * t));
       };
-    },
-  },
-  rusherCry: {
-    seconds: 0.4,
-    make: (rate) => {
-      const growl = sweep(rate, 240, 95, 7);
-      const breath = filteredNoise(rate, () => 1300);
-      return (t) => (growl(t) * (0.7 + 0.3 * Math.sin(TAU * 38 * t)) + breath(t) * 0.8) * Math.min(1, t * 40) * Math.exp(-t * 7);
     },
   },
   melee: {

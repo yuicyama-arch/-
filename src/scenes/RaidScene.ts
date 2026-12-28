@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { createLoop, playSfx, SHOT_SFX, VOICE_SFX, type PlayOptions, type SfxName } from '../audio/sfx';
+import { createLoop, DIE_SFX, playSfx, SHOT_SFX, type PlayOptions, type SfxName } from '../audio/sfx';
 import {
   BULLET,
   CAMERA,
@@ -98,7 +98,6 @@ export class RaidScene extends Phaser.Scene {
   private volley = 0;
   private readonly hits = new Map<Enemy, Hit>();
   private hitStopMs = 0;
-  private nextSpotVoiceAt = 0;
   /** 出撃したレベルと、その内容(敵の編成・激しさ・物資の量) */
   private stage = 1;
   private plan!: LevelPlan;
@@ -115,7 +114,6 @@ export class RaidScene extends Phaser.Scene {
   create(data: RaidStartData): void {
     this.raid = new RaidState();
     this.hitStopMs = 0;
-    this.nextSpotVoiceAt = 0;
     this.committed = false;
     this.aimLineHideAt = 0;
     this.tapFire = new TapFire();
@@ -617,7 +615,6 @@ export class RaidScene extends Phaser.Scene {
       const intent = e.step(dt, view);
       if (intent.spotted) {
         this.fx.spotted(e.x, e.y);
-        this.spotVoice(e);
         this.alertSquad(e);
       }
       switch (intent.action) {
@@ -626,9 +623,6 @@ export class RaidScene extends Phaser.Scene {
           break;
         case 'aim':
           this.playAt('laser', e.x, e.y, { detune: 0 });
-          break;
-        case 'charge':
-          this.playAt('rusherCry', e.x, e.y);
           break;
         case 'swing':
         case 'melee':
@@ -712,7 +706,7 @@ export class RaidScene extends Phaser.Scene {
     this.hud.setCounter('kills', this.raid.kills);
     this.loot.scatter(e.x, e.y, rollLoot(e.kind, this.player.weapon.def.magazine, this.plan.scrap, Math.random));
     playSfx(this, 'kill');
-    this.playAt(VOICE_SFX[e.kind].die, e.x, e.y, { delay: SOUND.dieVoiceDelay });
+    this.playAt(DIE_SFX[e.kind], e.x, e.y, { delay: SOUND.dieVoiceDelay });
     e.die(b.dx, b.dy);
     this.hitStopMs = FEEL.hitStopKillMs;
     this.physics.world.pause();
@@ -740,14 +734,6 @@ export class RaidScene extends Phaser.Scene {
     const gain = Math.max(0, 1 - Math.hypot(dx, y - this.player.y) / SOUND.hearRange);
     const pan = Phaser.Math.Clamp(dx / SOUND.panRange, -1, 1) * SOUND.panMax;
     playSfx(this, name, { ...options, gain, pan });
-  }
-
-  /** 発見の声。小隊が同時に気づいても、声は1人分だけにする */
-  private spotVoice(e: Enemy): void {
-    const { spot } = VOICE_SFX[e.kind];
-    if (!spot || this.time.now < this.nextSpotVoiceAt) return;
-    this.nextSpotVoiceAt = this.time.now + SOUND.spotVoiceGapMs;
-    this.playAt(spot, e.x, e.y);
   }
 
   /** 照準・移動方向に少しカメラを先行させて見通しを良くする */
