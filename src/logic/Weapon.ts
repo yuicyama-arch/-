@@ -15,7 +15,7 @@ export interface WeaponInput {
 export interface WeaponStep {
   /** このフレームで撃つ発数 */
   shots: number;
-  /** 撃つ弾の威力(倍率)。ため切らずに撃った時だけ 1 未満 */
+  /** 撃つ弾の威力(倍率)。ためる武器だけ 1 未満になる */
   power: number;
   chargeStarted: boolean;
   reloadStarted: boolean;
@@ -111,7 +111,7 @@ export class Weapon {
       }
     } else {
       if (holding && this.def.chargeMs > 0) {
-        r.chargeStarted = !this.charging && moving;
+        r.chargeStarted = !this.charging;
         this.chargedMs += dtMs;
       } else if (!trigger) {
         this.chargedMs = 0;
@@ -147,7 +147,8 @@ export class Weapon {
 
   /** いま撃った時の威力(倍率) */
   private powerNow(moving: boolean): number {
-    return moving && this.chargedMs < this.def.chargeMs ? this.def.quickPower : 1;
+    const [from, to] = moving ? this.def.power.moving : this.def.power.still;
+    return from + (to - from) * this.chargeProgress;
   }
 
   private stepReload(dtMs: number, r: WeaponStep): void {

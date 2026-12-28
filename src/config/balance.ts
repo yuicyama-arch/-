@@ -242,12 +242,10 @@ export interface WeaponDef {
   pierces: boolean;
   /** 狙い撃ちでもオートエイムでも、指を置いている間は撃たず、離すと1発撃つ */
   fireOnRelease: boolean;
-  /**
-   * 移動中に最大威力を出すのに要る、ための時間(0 ならためない)。止まっていればためずに最大威力で撃てる。
-   */
+  /** ため切るまでの時間(0 ならためない) */
   chargeMs: number;
-  /** 移動中に、ため切らずに撃った時の威力(倍率) */
-  quickPower: number;
+  /** 威力(倍率)を [ためなし, ため切り] で表す。途中までためた時は、その割合だけ間を埋める */
+  power: { still: readonly [number, number]; moving: readonly [number, number] };
   /** オートエイムのぶれ(度、±)。角度なので、遠い敵ほど外れやすくなる */
   tapError: number;
   /** 肩から銃口までの距離(px)。見た目の銃の長さと弾道の描き始め */
@@ -281,10 +279,10 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 0,
     pierces: false,
-    tapError: 6,
+    tapError: 15,
     fireOnRelease: false,
     chargeMs: 0,
-    quickPower: 1,
+    power: { still: [1, 1], moving: [1, 1] },
     barrel: 56,
     kick: 4,
     flash: 1,
@@ -311,10 +309,10 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.1,
     noiseRange: 0,
     pierces: false,
-    tapError: 7,
+    tapError: 15,
     fireOnRelease: false,
     chargeMs: 0,
-    quickPower: 1,
+    power: { still: [1, 1], moving: [1, 1] },
     barrel: 46,
     kick: 3,
     flash: 0.85,
@@ -341,10 +339,10 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 0,
     pierces: false,
-    tapError: 5,
+    tapError: 14,
     fireOnRelease: true,
     chargeMs: 0,
-    quickPower: 1,
+    power: { still: [1, 1], moving: [1, 1] },
     barrel: 54,
     kick: 9,
     flash: 1.7,
@@ -352,9 +350,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   dmr_heron: {
     id: 'dmr_heron',
     name: 'DMR ヘロン',
-    damage: 50,
-    // 最大レベルで初めて、ラッシャー(HP 60)を1発で倒せる
-    damagePerLevel: 0.023,
+    damage: 45,
+    // 最大レベルで初めて、止まってため切れば、ラッシャー(HP 60)を1発で倒せる
+    damagePerLevel: 0.038,
     pellets: 1,
     fireRate: 1.5,
     fireIntervalPerLevel: 0,
@@ -373,10 +371,10 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 700,
     pierces: true,
-    tapError: 12,
+    tapError: 18,
     fireOnRelease: true,
     chargeMs: 200,
-    quickPower: 0.75,
+    power: { still: [0.75, 1], moving: [0.5, 0.75] },
     barrel: 66,
     kick: 8,
     flash: 1.45,
