@@ -548,7 +548,8 @@ export const LEVELS: {
   readonly max: number;
   readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
   readonly wave: readonly EnemyEntry[];
-  readonly atMax: { readonly damage: number; readonly reaction: number; readonly interval: number; readonly scrap: number };
+  readonly atMax: { readonly damage: number; readonly reaction: number; readonly interval: number };
+  readonly scrap: { readonly baseUntil: number; readonly perLevel: number };
   readonly fromOldRuns: readonly { readonly runs: number; readonly level: number }[];
 } = {
   max: 30,
@@ -580,9 +581,9 @@ export const LEVELS: {
     reaction: 0.6,
     /** 攻撃と攻撃の間の時間 */
     interval: 0.7,
-    /** 箱と敵から出るスクラップの量 */
-    scrap: 2,
   },
+  /** 箱と敵から出るスクラップの倍率。baseUntil のレベルまでは 1倍で、その先は1レベルごとに perLevel ずつ増える */
+  scrap: { baseUntil: 4, perLevel: 0.1 },
   /** レベル制の前のセーブ: 通算のラン回数がこれ以上なら、このレベルから始める(前の危険度に近い強さ) */
   fromOldRuns: [
     { runs: 28, level: 16 },

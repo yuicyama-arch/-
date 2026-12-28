@@ -28,12 +28,12 @@ export function levelPlan(level: number): LevelPlan {
   const present = (entries: readonly EnemyEntry[]) => entries.filter(([, from]) => level >= from).map(([kind]) => kind);
   const t = (level - 1) / (LEVELS.max - 1);
   const scale = (atMax: number) => 1 + (atMax - 1) * t;
-  const { damage, reaction, interval, scrap } = LEVELS.atMax;
+  const { damage, reaction, interval } = LEVELS.atMax;
   return {
     squads: LEVELS.squads.map(({ area, members }) => ({ area, members: present(members) })).filter((s) => s.members.length > 0),
     wave: present(LEVELS.wave),
     threat: { damage: scale(damage), reaction: scale(reaction), interval: scale(interval) },
-    scrap: scale(scrap),
+    scrap: 1 + LEVELS.scrap.perLevel * Math.max(0, level - LEVELS.scrap.baseUntil),
   };
 }
 
