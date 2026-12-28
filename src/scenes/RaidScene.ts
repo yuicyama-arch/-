@@ -93,7 +93,7 @@ export class RaidScene extends Phaser.Scene {
   private tapFire = new TapFire<Enemy>();
   /** 長押しでためている間、離したら撃つ相手 */
   private holdTarget: Enemy | null = null;
-  /** タップ射撃のぶれ(ラジアン)。撃つまで照準が震えないよう、1発ごとに決め直す */
+  /** タップ射撃のぶれ(ラジアン)。撃つまで照準が震えないよう、タップごとに決める */
   private tapError = 0;
   private volley = 0;
   private readonly hits = new Map<Enemy, Hit>();
@@ -340,14 +340,13 @@ export class RaidScene extends Phaser.Scene {
     this.hud.update();
     const c = this.controls.state;
     if (c.aimTap && this.player.alive && !this.raid.outcome) {
-      const { def } = this.player.weapon;
-      this.tapFire.start(this.nearestTarget(), def.tapShots);
+      this.tapFire.start(this.nearestTarget());
       this.rollTapError();
     }
     if (c.aimRelease && this.player.alive && !this.raid.outcome) {
       // 狙っていた向きへ1発。連射間隔を待っている間に向きが変わらないよう、ここで決める
       this.player.facing = Math.atan2(c.aimY, c.aimX);
-      this.tapFire.start(null, 1);
+      this.tapFire.start(null);
     }
 
     if (this.hitStopMs > 0) {
@@ -382,7 +381,7 @@ export class RaidScene extends Phaser.Scene {
     this.holdTarget = c.aimHold && !tapFire.active ? this.nearestTarget() : null;
     if (c.aiming) {
       if (tapFire.active) {
-        tapFire.cancel();
+        tapFire.end();
         player.weapon.cancelCharge();
       }
       this.aimAngle = Math.atan2(c.aimY, c.aimX);
@@ -391,13 +390,13 @@ export class RaidScene extends Phaser.Scene {
     }
     tapFire.step(dt);
     if (this.holdTarget) {
-      this.aimAngle = this.leadAngle(this.holdTarget);
+      this.aimAngle = this.angleTo(this.holdTarget);
       this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
       return this.aimAngle;
     }
     if (!tapFire.active) return null;
     const { target } = tapFire;
-    this.aimAngle = target ? this.leadAngle(target) + this.tapError : player.facing;
+    this.aimAngle = target ? this.angleTo(target) + this.tapError : player.facing;
     this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
     return this.aimAngle;
   }
@@ -406,15 +405,9 @@ export class RaidScene extends Phaser.Scene {
     this.tapError = Phaser.Math.DegToRad((Math.random() * 2 - 1) * this.player.weapon.def.tapError);
   }
 
-  /** オートエイムで敵を狙う方向(ぶれを除く)。動きを見越すかは武器ごとに違う */
-  private leadAngle(e: Enemy): number {
-    const { x, y, weapon } = this.player;
-    const { bulletSpeed, tapLeads } = weapon.def;
-    // 弾が届くまでに相手が動く分を見越す
-    const seconds = tapLeads ? Math.hypot(e.x - x, e.y - y) / bulletSpeed : 0;
-    const dx = e.x + e.body.velocity.x * seconds - x;
-    const dy = e.y + e.body.velocity.y * seconds - y;
-    return Math.atan2(dy, dx);
+  /** 敵のいる方向(ぶれを除く)。動く先は見越さないので、横に動く敵や遠い敵には外れやすい */
+  private angleTo(e: Enemy): number {
+    return Math.atan2(e.y - this.player.y, e.x - this.player.x);
   }
 
   /** 画面に見えていて、射程内で、壁に遮られていない最寄りの敵 */
@@ -564,13 +557,12 @@ export class RaidScene extends Phaser.Scene {
     const { weapon } = this.player;
     const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.aimHold || (c.aiming && weapon.def.chargeMs > 0), moving: c.moveMag > 0 });
     for (let i = 0; i < r.shots; i++) this.playerShoot(r.power);
-    this.tapFire.onShots(r.shots);
-    if (r.shots > 0) this.rollTapError();
+    if (r.shots > 0) this.tapFire.end();
 
     if (r.chargeStarted) playSfx(this, 'charge', { detune: 0 });
 
     if (r.dryFire) {
-      this.tapFire.cancel();
+      this.tapFire.end();
       playSfx(this, 'empty');
       this.hud.showBanner('弾切れ 敵か箱から補充', '#ff6a55', 700);
     }

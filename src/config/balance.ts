@@ -213,10 +213,6 @@ export interface WeaponDef {
   noiseRange: number;
   /** 弾が敵を貫通する(壁では止まる) */
   pierces: boolean;
-  /** タップ1回(オートエイム)で撃つ発数 */
-  tapShots: number;
-  /** オートエイムが敵の移動先を見越して狙う。false なら撃った瞬間の位置を狙う */
-  tapLeads: boolean;
   /**
    * 移動中に最大威力を出すのに要る、ための時間(0 ならためない)。止まっていればためずに最大威力で撃てる。
    * 0 でない武器は、狙い撃ちでもオートエイムでも、指を置いている間ためて、離すと1発撃つ
@@ -256,9 +252,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 0,
     pierces: false,
-    tapShots: 4,
-    tapLeads: true,
-    tapError: 4,
+    tapError: 6,
     chargeMs: 0,
     quickPower: 1,
     barrel: 24,
@@ -286,9 +280,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.1,
     noiseRange: 0,
     pierces: false,
-    tapShots: 6,
-    tapLeads: true,
-    tapError: 5,
+    tapError: 7,
     chargeMs: 0,
     quickPower: 1,
     barrel: 20,
@@ -316,9 +308,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 0,
     pierces: false,
-    tapShots: 1,
-    tapLeads: true,
-    tapError: 3,
+    tapError: 5,
     chargeMs: 0,
     quickPower: 1,
     barrel: 25,
@@ -347,8 +337,6 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 700,
     pierces: true,
-    tapShots: 1,
-    tapLeads: false,
     tapError: 4.5,
     chargeMs: 200,
     quickPower: 0.75,
