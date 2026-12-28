@@ -57,7 +57,7 @@ const GUIDE: Record<TutorialStep, string> = {
 };
 
 /** 細かさを変えても速くならなかったことを、次のランでも覚えておくため、場面の外に置く */
-const resolutionGuard = new ResolutionGuard();
+const resolutionGuard = new ResolutionGuard(resolution());
 
 /** 1フレームの間に、1体の敵へ当たった弾の合計 */
 interface Hit {
