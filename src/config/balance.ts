@@ -17,11 +17,16 @@ export const WORLD = {
 export const RENDER = {
   /** 見た目の 1px を、最大で何画素で描くか。これ以上は細かくしても見分けがつかず、重くなるだけ */
   maxResolution: 3,
-  /** この時間の平均が slowFrameMs(50fps)より遅ければ、細かさを1段落とす */
+  /** 落とす時の段階。粗すぎると絵がざらつくので、1.5倍より下げない */
+  steps: [3, 2, 1.5],
+  /** この時間に描いたフレームの過半数が slowFrameMs(50fps)より遅ければ、細かさを1段落とす */
   sampleMs: 2000,
   slowFrameMs: 20,
   /** 落とした後の1フレームの時間がこの倍率まで縮まなければ、効果なしとして元に戻す */
   worthRatio: 0.9,
+  /** 落とした後、fastFrameMs より速い状態がこの時間続けば、1段戻してみる */
+  raiseAfterMs: 10000,
+  fastFrameMs: 17.5,
   /** これより長い途切れは、描画の重さとは関係ないので数えない */
   ignoreFrameMs: 250,
 } as const;
