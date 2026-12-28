@@ -52,6 +52,8 @@ export class VirtualStick {
 
   /** 直前の update で「タップ」として離された */
   tapped = false;
+  /** 直前の update で、傾けたまま離された */
+  releasedTilted = false;
 
   constructor(private readonly opts: StickOptions) {}
 
@@ -66,13 +68,14 @@ export class VirtualStick {
     this.maxMove = 0;
     this.dirX = this.dirY = 0;
     this.magnitude = 0;
-    this.tapped = false;
+    this.tapped = this.releasedTilted = false;
   }
 
-  release(now: number): void {
+  /** canceled: OS に操作を横取りされた時など、離しても撃たない */
+  release(now: number, canceled = this.pointer?.wasCanceled ?? false): void {
     if (!this.pointer) return;
-    // OS に操作を横取りされた時は、タップとして撃たない
-    this.tapped = !this.pointer.wasCanceled && this.looksLikeTap(now);
+    this.tapped = !canceled && this.looksLikeTap(now);
+    this.releasedTilted = !canceled && !this.tapped && this.magnitude > 0;
     this.pointer = null;
     this.dirX = this.dirY = 0;
     this.magnitude = 0;
@@ -125,6 +128,12 @@ export class VirtualStick {
       this.dirY = dy / dist;
       this.magnitude = Math.min(1, (raw - CONTROLS.deadzone) / (1 - CONTROLS.deadzone));
     }
+  }
+
+  consumeTiltRelease(): boolean {
+    const r = this.releasedTilted;
+    this.releasedTilted = false;
+    return r;
   }
 
   /** フレーム末に呼んで単発フラグを消す */

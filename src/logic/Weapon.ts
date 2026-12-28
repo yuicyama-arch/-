@@ -4,9 +4,9 @@ import type { WeaponDef } from '../config/balance';
 export interface WeaponInput {
   /** 狙って撃っている */
   firing: boolean;
-  /** オートエイムで撃とうとしている。ためを待たずに撃つ */
+  /** 指を離した後の弾を撃とうとしている(オートエイムと、ためて撃つ武器) */
   autoFire: boolean;
-  /** 撃たずにためている(離した時に autoFire になる) */
+  /** 撃たずにためている。離すと autoFire になる。autoFire にならずに終われば、ためは消える */
   holding: boolean;
   moving: boolean;
 }
@@ -105,15 +105,12 @@ export class Weapon {
 
     this.cooldownMs -= dtMs;
     const loaded = !this.reloading && this.ammo > 0;
-    const interval = 1000 / this.def.fireRate;
     if (trigger && loaded) {
       // 余りを次に持ち越し、フレームレートに関係なく連射数を一定に保つ
-      while (this.cooldownMs <= 0 && this.ammo > 0 && (autoFire || this.charged(dtMs, moving, r))) {
-        if (autoFire) {
-          r.power = this.powerNow(moving);
-          this.chargedMs = 0;
-        }
-        this.cooldownMs += interval;
+      while (this.cooldownMs <= 0 && this.ammo > 0) {
+        r.power = this.powerNow(moving);
+        this.chargedMs = 0;
+        this.cooldownMs += 1000 / this.def.fireRate;
         this.ammo--;
         r.shots++;
       }
@@ -122,13 +119,6 @@ export class Weapon {
         r.chargeStarted = !this.charging && moving;
         this.chargedMs += dtMs;
       } else if (!trigger) {
-        if (this.charging && loaded) {
-          // ため切る前に離した。操作が無視されたように感じないよう、弱い弾を出す
-          r.power = this.powerNow(moving);
-          this.cooldownMs = interval;
-          this.ammo--;
-          r.shots = 1;
-        }
         this.chargedMs = 0;
       }
       this.cooldownMs = Math.max(0, this.cooldownMs);
@@ -163,20 +153,6 @@ export class Weapon {
   /** いま撃った時の威力(倍率) */
   private powerNow(moving: boolean): number {
     return moving && this.chargedMs < this.def.chargeMs ? this.def.quickPower : 1;
-  }
-
-  /** 撃てる状態か。ためが要る武器では、移動中にためを進める */
-  private charged(dtMs: number, moving: boolean, r: WeaponStep): boolean {
-    if (this.def.chargeMs > 0 && moving) {
-      r.chargeStarted = !this.charging;
-      this.chargedMs += dtMs;
-      if (this.chargedMs < this.def.chargeMs) {
-        this.cooldownMs = 0;
-        return false;
-      }
-    }
-    this.chargedMs = 0;
-    return true;
   }
 
   private stepReload(dtMs: number, r: WeaponStep): void {
