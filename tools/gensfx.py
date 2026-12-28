@@ -199,13 +199,13 @@ def guns():
         layer([(far, t, 1) for t in (6.10, 10.74, 1.14)], 1.4, skip=0.12, even=0.4, at=0.008, high=5000))
 
 
-def clip(name, picks, *, fade=0.03, over=0, rise=0.002):
+def clip(name, picks, *, fade=0.03, over=0):
     """録音の一部をそのまま使う。picks は (録音, 始まりの秒, 長さ, 再生の速さ) の一覧。
-    over は山を抑える量(dB)で、短い音どうしの大きさをそろえる時に使う。rise はだんだん大きくする秒数"""
+    over は山を抑える量(dB)で、短い音どうしの大きさをそろえる時に使う"""
     for i, (file, at, seconds, rate) in enumerate(picks):
         data = load(file)
         seg = repitch(data[int(at * RATE) : int((at + seconds) * RATE)], rate)
-        head = int(rise * RATE)
+        head = int(0.002 * RATE)
         seg[:head] *= np.linspace(0, 1, head)
         save(f'{name}_{i}', limit(seg, over) if over else seg, fade=fade)
 
@@ -260,8 +260,8 @@ def handling():
     clip('charge', [('mech/reload.wav', 1.03, 0.26, 0.8)])
     clip('extractTick', [('metal/bing1.wav', 0.03, 0.4, 1.0)], fade=0.2)
     clip('count', [('bfh/bfh1_metal_hit_06.ogg', 0.0, 0.1, 1.0)])
-    # シンバルの盛り上がりから一撃が来て、最後にもう一度決まる所まで
-    clip('extracted', [('epic/prod.wav', 5.6, 5.1, 1.0)], fade=1.4, over=2.5, rise=0.35)
+    # カウントの 0 ちょうどで聞こえるよう、出だしから大きく鳴らす。シンバルの盛り上がりから一撃が来て、最後にもう一度決まる所まで
+    clip('extracted', [('epic/prod.wav', 5.6, 5.1, 1.0)], fade=1.4, over=2.5)
 
 
 def kill():
