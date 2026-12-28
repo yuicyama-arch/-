@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { playSfx } from '../audio/sfx';
+import { LEVELS } from '../config/balance';
 import type { LootBag, Outcome } from '../logic/RaidState';
 import { WEAPON_IDS, nextStep } from '../logic/Upgrades';
 import { loadSave } from '../meta/Save';
@@ -15,8 +16,10 @@ export interface ResultData {
   /** 反映後の倉庫 */
   stash: LootBag;
   tutorial: boolean;
-  /** このランで難易度が上がった */
-  harder: boolean;
+  /** 出撃したレベル */
+  stage: number;
+  /** このランで、到達したレベルが上がった */
+  levelUp: boolean;
 }
 
 const TITLES: Record<Outcome, { text: string; color: string }> = {
@@ -54,10 +57,14 @@ export class ResultScene extends Phaser.Scene {
 
     const sec = Math.floor(data.elapsedMs / 1000);
     const time = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-    this.label(cx, height * 0.55, `撃破 ${data.kills}    タイム ${time}`, 17, '#e6edf3');
+    this.label(cx, height * 0.55, `${data.tutorial ? '' : `レベル ${data.stage}    `}撃破 ${data.kills}    タイム ${time}`, 17, '#e6edf3');
     this.label(cx, height * 0.64, `倉庫  スクラップ ${data.stash.scrap}   設計図のかけら ${data.stash.blueprint}`, 13, '#9aa4b2');
 
-    if (data.harder) this.label(cx, height * 0.71, '危険度が上がった。敵が増える', 14, '#ffb04a', true);
+    if (data.levelUp) this.label(cx, height * 0.71, `レベル ${data.stage + 1} に上がった。敵が強くなる`, 14, '#ffb04a', true);
+    else if (data.tutorial) {
+      // 練習にはレベルがない
+    } else if (secured && data.stage === LEVELS.max) this.label(cx, height * 0.71, '最高レベルをクリアした!', 14, '#ffb04a', true);
+    else if (!secured && data.stage > 1) this.label(cx, height * 0.71, 'レベルは下がらない。武器・倉庫の画面で、低いレベルも選べる', 13, '#9aa4b2');
 
     this.button(cx - 125, height * 0.83, 220, data.tutorial && loadSave().tutorialDone ? '本番に出撃' : 'もう一度出撃', 0xf2b532, '#0b0d10', () => deploy(this));
     // 解放・強化できる武器があれば、色と文字で知らせる

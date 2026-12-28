@@ -1,13 +1,14 @@
-import { DEFAULT_WEAPON, type WeaponId } from '../config/balance';
+import { DEFAULT_WEAPON, LEVELS, type WeaponId } from '../config/balance';
+import { clearLevel, type LevelProgress } from '../logic/Levels';
 import type { LootBag } from '../logic/RaidState';
 import { MAX_LEVEL, WEAPON_IDS, advance, type Stash, type WeaponLevels } from '../logic/Upgrades';
 
 const KEY = 'scrap-raid-save';
-/** 保存形式を変えたら上げる。1: 物資とラン回数 / 2: 武器のレベルと装備を追加 */
-const VERSION = 2;
+/** 保存形式を変えたら上げる。1: 物資とラン回数 / 2: 武器のレベルと装備を追加 / 3: 到達レベルを追加 */
+const VERSION = 3;
 
 /** 倉庫の物資と武器、そのほかの記録 */
-export interface SaveData extends Stash {
+export interface SaveData extends Stash, LevelProgress {
   version: number;
   /** 最後に選んだ武器 */
   equipped: WeaponId;
@@ -40,17 +41,28 @@ export function loadSave(): SaveData {
   const runs = count(d.runs);
   // チュートリアルができる前から遊んでいる人には出さない
   const tutorialDone = d.tutorialDone === true || runs > 0;
-  return { version: VERSION, scrap: count(d.scrap), blueprint: count(d.blueprint), weapons, equipped, runs, tutorialDone };
+  // レベル制の前のセーブには、それまでの難しさに近いレベルを割り当てる
+  const level = Math.min(LEVELS.max, count(d.level) || (LEVELS.fromOldRuns.find((o) => runs >= o.runs)?.level ?? 1));
+  const stage = Math.min(level, count(d.stage) || level);
+  return { version: VERSION, scrap: count(d.scrap), blueprint: count(d.blueprint), weapons, equipped, runs, tutorialDone, level, stage };
 }
 
 /**
- * ランの結果を倉庫に反映して保存する。
- * 脱出に失敗した時は secured に null を渡す(拾った物資だけを失い、倉庫は減らない)。
+ * stage のレベルに出撃した結果を、倉庫とレベルに反映して保存する。
+ * 脱出に失敗した時は secured に null を渡す(拾った物資だけを失い、倉庫もレベルも減らない)。
  */
-export function commitRun(secured: LootBag | null): SaveData {
+export function commitRun(secured: LootBag | null, stage: number): { save: SaveData; levelUp: boolean } {
   const save = loadSave();
   save.runs++;
-  return store(deposit(save, secured));
+  const levelUp = secured !== null && clearLevel(save, stage);
+  return { save: store(deposit(save, secured)), levelUp };
+}
+
+/** 次に出撃するレベルを選ぶ。到達したレベルより上は選べない */
+export function selectStage(stage: number): SaveData {
+  const save = loadSave();
+  save.stage = Math.max(1, Math.min(save.level, stage));
+  return store(save);
 }
 
 /** チュートリアルの結果を反映する。倒れた時は done に false を渡し、次もチュートリアルから始める */

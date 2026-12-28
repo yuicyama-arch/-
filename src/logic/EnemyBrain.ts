@@ -1,5 +1,6 @@
 import { ENEMIES, ENEMY_AI, GRUNT, MARKSMAN, PLAYER, RUSHER, type EnemyDef, type EnemyKind } from '../config/balance';
 import type { MapData } from '../world/MapData';
+import type { Threat } from './Levels';
 import type { NavGrid, Point } from './NavGrid';
 
 export type EnemyState = 'patrol' | 'alert' | 'combat' | 'search';
@@ -66,6 +67,7 @@ export abstract class EnemyBrain {
     private readonly map: MapData,
     private readonly nav: NavGrid,
     protected readonly rng: () => number,
+    protected readonly threat: Threat,
   ) {
     this.facing = rng() * Math.PI * 2;
     this.lastKnown = { ...home };
@@ -106,7 +108,7 @@ export abstract class EnemyBrain {
         break;
       case 'alert':
         this.turnTo(this.angleTo(self, this.lastKnown), dtMs);
-        if (this.stateMs >= this.def.reactionMs) this.enter(visible ? 'combat' : 'search');
+        if (this.stateMs >= this.def.reactionMs * this.threat.reaction) this.enter(visible ? 'combat' : 'search');
         break;
       case 'combat':
         this.combat(dtMs, self, visible);
@@ -267,7 +269,7 @@ class GruntBrain extends EnemyBrain {
       this.burstMs = GRUNT.burstIntervalMs;
     } else {
       this.burstLeft = GRUNT.burstCount;
-      this.burstMs = this.between(GRUNT.burstPauseMinMs, GRUNT.burstPauseMaxMs);
+      this.burstMs = this.between(GRUNT.burstPauseMinMs, GRUNT.burstPauseMaxMs) * this.threat.interval;
     }
   }
 }
@@ -303,7 +305,7 @@ class RusherBrain extends EnemyBrain {
         return;
       }
       this.windup = 0;
-      this.recoverMs = RUSHER.recoverMs;
+      this.recoverMs = RUSHER.recoverMs * this.threat.interval;
       this.intent.angle = Math.atan2(dy, dx);
       this.intent.action = visible && dist <= reach + RUSHER.hitSlack ? 'melee' : 'swing';
       return;
@@ -357,7 +359,7 @@ class MarksmanBrain extends EnemyBrain {
       this.intent.action = 'shoot';
       this.intent.angle = laser.angle;
       this.laser = null;
-      this.cooldownMs = MARKSMAN.cooldownMs;
+      this.cooldownMs = MARKSMAN.cooldownMs * this.threat.interval;
       return;
     }
 
@@ -387,8 +389,8 @@ class MarksmanBrain extends EnemyBrain {
 
 const BRAINS = { grunt: GruntBrain, rusher: RusherBrain, marksman: MarksmanBrain };
 
-export function createBrain(kind: EnemyKind, home: Point, map: MapData, nav: NavGrid, rng: () => number): EnemyBrain {
-  return new BRAINS[kind](ENEMIES[kind], home, map, nav, rng);
+export function createBrain(kind: EnemyKind, home: Point, map: MapData, nav: NavGrid, rng: () => number, threat: Threat): EnemyBrain {
+  return new BRAINS[kind](ENEMIES[kind], home, map, nav, rng, threat);
 }
 
 /** 角度を -π〜π に収める */

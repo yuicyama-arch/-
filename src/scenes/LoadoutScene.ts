@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { playSfx } from '../audio/sfx';
-import { DIFFICULTY, META, WEAPONS, type WeaponDef, type WeaponId } from '../config/balance';
-import { difficultyIndex } from '../logic/RaidSetup';
+import { LEVELS, META, WEAPONS, type WeaponDef, type WeaponId } from '../config/balance';
+import { levelPlan } from '../logic/Levels';
 import { MAX_LEVEL, WEAPON_IDS, nextStep, weaponAt } from '../logic/Upgrades';
-import { advanceWeapon, equipWeapon, loadSave, type SaveData } from '../meta/Save';
+import { advanceWeapon, equipWeapon, loadSave, selectStage, type SaveData } from '../meta/Save';
 import { safeArea } from '../ui/safeArea';
 import { GUN_TEX, TEX } from '../world/Textures';
 
@@ -26,6 +26,8 @@ const CARD_TOP = 44;
 const FOOTER = 72;
 /** 強化ボタンの高さ。指で押せる大きさを保つ */
 const ACTION_H = 42;
+/** レベルを選ぶ矢印ボタンの幅 */
+const ARROW_W = 44;
 
 const CURRENCY_TEX = { scrap: TEX.scrap, blueprint: TEX.blueprint } as const;
 
@@ -95,8 +97,29 @@ export class LoadoutScene extends Phaser.Scene {
     });
     this.text(rowLeft + 50, by, 'メニュー', 15, '#e6edf3', true);
 
-    const danger = difficultyIndex(save.runs) + 1;
-    this.text(rowLeft + rowW, by, `危険度 ${danger}/${DIFFICULTY.length}`, 15, danger >= DIFFICULTY.length ? '#ff6a55' : '#e6edf3', true).setOrigin(1, 0.5);
+    this.stagePicker(save, width / 2 + 120 + GAP, rowLeft + rowW, by);
+  }
+
+  /** 出撃するレベルの選択。到達したレベルまで選べる。left〜right の右端に寄せて置く */
+  private stagePicker(save: SaveData, left: number, right: number, y: number): void {
+    const arrow = (x: number, label: string, to: number) => {
+      const enabled = to >= 1 && to <= save.level;
+      this.button(x, y, ARROW_W, 44, enabled ? 0x2a2f36 : 0x15191e, () => {
+        playSfx(this, enabled ? 'tap' : 'empty');
+        if (enabled) this.render(selectStage(to));
+      });
+      this.text(x, y, label, 16, enabled ? '#e6edf3' : '#4a525d');
+    };
+    const labelW = Math.min(100, right - left - ARROW_W * 2);
+    arrow(right - ARROW_W / 2, '▶', save.stage + 1);
+    arrow(right - ARROW_W * 1.5 - labelW, '◀', save.stage - 1);
+
+    const cx = right - ARROW_W - labelW / 2;
+    const name = this.text(cx, y - 10, `レベル ${save.stage}`, 16, save.stage === LEVELS.max ? '#ff6a55' : '#e6edf3', true);
+    name.setScale(Math.min(1, (labelW - 6) / name.width));
+    // 出るスクラップの倍率
+    this.add.image(cx - 16, y + 11, TEX.scrap).setScale(0.7);
+    this.text(cx - 6, y + 11, `×${levelPlan(save.stage).scrap.toFixed(1)}`, 12, '#b8c1cc').setOrigin(0, 0.5);
   }
 
   /** 持っている数を、右端を x に揃えて表示する */
