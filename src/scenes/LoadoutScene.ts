@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { playSfx } from '../audio/sfx';
+import { playSfx, stopSfx } from '../audio/sfx';
 import { LEVELS, META, WEAPONS, type WeaponDef, type WeaponId } from '../config/balance';
 import { levelPlan } from '../logic/Levels';
 import { MAX_LEVEL, WEAPON_IDS, nextStep, weaponAt } from '../logic/Upgrades';
@@ -16,6 +16,8 @@ export interface RaidStartData {
 export function deploy(scene: Phaser.Scene, tutorial = false): void {
   const save = loadSave();
   const data: RaidStartData = { weapon: save.equipped, tutorial: tutorial || !save.tutorialDone };
+  // 脱出成功の曲は長いので、すぐ出撃した時に次のランへ持ち越さない
+  stopSfx(scene, 'extracted');
   playSfx(scene, 'deploy');
   scene.scene.start('Raid', data);
 }
