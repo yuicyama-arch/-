@@ -177,7 +177,7 @@ export class RaidScene extends Phaser.Scene {
     this.worldLayer.add(this.zoneGfx);
 
     this.setupCameras();
-    this.controls = new TouchControls(this, this.player.weapon.def.chargeMs > 0);
+    this.controls = new TouchControls(this, this.player.weapon.def.fireOnRelease);
     this.hud = new Hud(this, this.uiLayer, { controls: this.controls, player: this.player, raid: this.raid, map: this.map, zone: this.zone });
 
     this.addExitButton();
@@ -549,7 +549,7 @@ export class RaidScene extends Phaser.Scene {
 
   private stepWeapon(dt: number, c: ControlState): void {
     const { weapon } = this.player;
-    const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.charging, moving: c.moveMag > 0 });
+    const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.holding, moving: c.moveMag > 0 });
     for (let i = 0; i < r.shots; i++) this.playerShoot(r.power);
     if (r.shots > 0) this.tapFire.end();
 

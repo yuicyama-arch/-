@@ -37,7 +37,7 @@ const CURRENCY_TEX = { scrap: TEX.scrap, blueprint: TEX.blueprint } as const;
 const NOTES: Record<WeaponId, string> = {
   ar_rhino: '迷ったらこれ\n距離を選ばない',
   smg_hornet: '移動が10%速い\n弾が散りやすい',
-  sg_bulldog: '近づけば一撃\n1発ずつ装填',
+  sg_bulldog: '近づけば一撃\n指を離すと撃つ',
   dmr_heron: '貫通 ためて離す\n銃声で敵が集まる',
 };
 
@@ -85,12 +85,13 @@ export class LoadoutScene extends Phaser.Scene {
     const rowLeft = (left + right - rowW) / 2;
 
     this.text(rowLeft, 24, '武器を選ぶ', 18, '#e6edf3', true).setOrigin(0, 0.5);
-    const { name, damagePerLevel, bulletSpeedPerLevel } = WEAPONS[save.equipped];
+    const { name, damagePerLevel, bulletSpeedPerLevel, fireIntervalPerLevel } = WEAPONS[save.equipped];
     const gains = [
       `威力+${percent(damagePerLevel)}`,
       ...(bulletSpeedPerLevel > 0 ? [`弾速+${percent(bulletSpeedPerLevel)}`] : []),
       `拡散-${percent(META.spreadPerLevel)}`,
       `リロード-${percent(META.reloadPerLevel)}`,
+      ...(fireIntervalPerLevel > 0 ? [`撃つ間隔-${percent(fireIntervalPerLevel)}`] : []),
     ];
     const hint = this.text(rowLeft + 108, 25, `${name} の強化 1Lvごとに\n${gains.join(' ')}`, 12, '#9aa4b2').setOrigin(0, 0.5);
     // 狭い画面では、右の所持数に重ならない大きさまで縮める

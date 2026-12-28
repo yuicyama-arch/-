@@ -4,9 +4,9 @@ import type { WeaponDef } from '../config/balance';
 export interface WeaponInput {
   /** 狙って撃っている */
   firing: boolean;
-  /** 指を離した後の弾を撃とうとしている(オートエイムと、ためて撃つ武器) */
+  /** 指を離した後の弾を撃とうとしている(オートエイムと、離すと撃つ武器) */
   autoFire: boolean;
-  /** 撃たずにためている。離すと autoFire になる。autoFire にならずに終われば、ためは消える */
+  /** 撃たずに指を置いている(ためが要る武器では、ためる)。離すと autoFire になる。autoFire にならずに終われば、ためは消える */
   holding: boolean;
   moving: boolean;
 }
@@ -110,7 +110,7 @@ export class Weapon {
         r.shots++;
       }
     } else {
-      if (holding) {
+      if (holding && this.def.chargeMs > 0) {
         r.chargeStarted = !this.charging && moving;
         this.chargedMs += dtMs;
       } else if (!trigger) {
