@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { SOUND, type WeaponId } from '../config/balance';
+import { SOUND, type EnemyKind, type WeaponId } from '../config/balance';
 
 /**
  * 効果音は、音源ファイルがあればそれを使い、なければ起動時に波形を計算する。
@@ -15,6 +15,11 @@ export const SFX = {
   shotSniper: 'sfx_shot_sniper',
   laser: 'sfx_laser',
   rusherCry: 'sfx_rusher_cry',
+  rusherDie: 'sfx_rusher_die',
+  gruntSpot: 'sfx_grunt_spot',
+  gruntDie: 'sfx_grunt_die',
+  marksmanSpot: 'sfx_marksman_spot',
+  marksmanDie: 'sfx_marksman_die',
   melee: 'sfx_melee',
   shell: 'sfx_shell',
   hit: 'sfx_hit',
@@ -49,6 +54,16 @@ export const SHOT_SFX: Record<WeaponId, SfxName> = {
   sg_bulldog: 'shotSg',
   dmr_heron: 'shotDmr',
 };
+
+/** 敵の声。ラッシャーは発見の直後に突進の雄叫びを上げるので、発見の声は出さない */
+export const VOICE_SFX: Record<EnemyKind, { spot: SfxName | null; die: SfxName }> = {
+  grunt: { spot: 'gruntSpot', die: 'gruntDie' },
+  rusher: { spot: null, die: 'rusherDie' },
+  marksman: { spot: 'marksmanSpot', die: 'marksmanDie' },
+};
+
+/** 録音だけで、合成音の代わりがないもの。声の合成は不自然なので、読み込めなければ鳴らさない */
+type RecordedOnly = 'rusherDie' | 'gruntSpot' | 'gruntDie' | 'marksmanSpot' | 'marksmanDie';
 
 /** 時刻 t(秒)の波形を返す関数。フィルタの状態を持つので、音ごとに作り直す */
 type Voice = (t: number) => number;
@@ -113,7 +128,7 @@ interface VoiceSpec {
   make: (rate: number) => Voice;
 }
 
-const VOICES: Record<SfxName, VoiceSpec> = {
+const VOICES: Record<Exclude<SfxName, RecordedOnly>, VoiceSpec> = {
   shotAr: {
     seconds: 0.24,
     make: (rate) =>
@@ -302,6 +317,8 @@ const playable = new Map<SfxName, string[]>();
 export function loadSfx(scene: Phaser.Scene): void {
   // 回線が詰まっても、音のせいでゲームが始まらないことがないようにする
   scene.load.maxRetries = 0;
+  // 分けて読むと、止まった時の待ち時間がその回数だけ延びる
+  scene.load.maxParallelDownloads = FILES.length;
   const xhr = { responseType: 'arraybuffer', timeout: SOUND.loadTimeoutMs } as const;
   for (const { key, url } of FILES) scene.load.binary(key, url, undefined, xhr);
 }
@@ -350,7 +367,8 @@ export function prepareSfx(scene: Phaser.Scene): void {
       playable.set(name, files);
       continue;
     }
-    const data = renderVoice(rate, VOICES[name]);
+    if (!(name in VOICES)) continue;
+    const data = renderVoice(rate, VOICES[name as keyof typeof VOICES]);
     const buffer = ctx.createBuffer(1, data.length, rate);
     buffer.getChannelData(0).set(data);
     audio.add(SFX[name], buffer);
@@ -400,12 +418,14 @@ export interface PlayOptions {
   detune?: number;
   /** 左右の位置。-1 が左端、1 が右端 */
   pan?: number;
+  /** 鳴らし始めるまでの秒数 */
+  delay?: number;
 }
 
 /** 音ごとの、最後に鳴らした時刻と波形 */
 const lastPlayed = new Map<SfxName, { at: number; key: string }>();
 
-export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune, pan = 0 }: PlayOptions = {}): void {
+export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune, pan = 0, delay = 0 }: PlayOptions = {}): void {
   const keys = playable.get(name);
   if (gain <= 0 || !keys) return;
   const last = lastPlayed.get(name);
@@ -419,6 +439,7 @@ export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune, 
     volume: SOUND[name] * gain,
     detune: detune ?? (Math.random() * 2 - 1) * SOUND.detune,
     pan,
+    delay,
   });
 }
 

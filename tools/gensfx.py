@@ -1,4 +1,4 @@
-"""銃声とキル音の音源ファイル(src/assets/sfx/*.wav)を、録音素材から作る。
+"""銃声・キル音・敵の声の音源ファイル(src/assets/sfx/*.wav)を、録音素材から作る。
 
 使い方: python3 tools/gensfx.py <素材のフォルダ>   (numpy と ffmpeg が必要)
 素材の入手先と、フォルダの置き方は src/assets/sfx/CREDITS.md を参照。
@@ -68,15 +68,6 @@ def shelf(data, freq, gain):
     return data + band(data, low=freq) * (gain - 1)
 
 
-def decaying(data, decay):
-    """録音の質感だけを残し、消え方をなめらかにする。
-    射撃場の壁からの反射が固まって返ってくると、二度撃ったように聞こえるため"""
-    w = np.hanning(int(0.05 * RATE))
-    level = np.sqrt(np.convolve(data**2, w / w.sum(), mode='same'))
-    t = np.arange(len(data)) / RATE
-    return data / np.maximum(level, 1e-4) * np.exp(-t * decay)
-
-
 def phone_level(data):
     """スマホのスピーカーで聞こえる、鳴り始め 50ms の大きさ(dB)"""
     head = band(data, low=300)[: int(0.05 * RATE)]
@@ -94,9 +85,40 @@ def crush(data, loud):
     return out, drive
 
 
+def repitch(data, rate):
+    """録音を rate 倍の速さで再生する。1 より小さいと、低く大きな銃や太い声になる"""
+    return np.interp(np.arange(0, len(data) - 1, rate), np.arange(len(data)), data)
+
+
+def fit(data, seconds):
+    n = int(seconds * RATE)
+    return np.pad(data[:n], (0, max(0, n - len(data))))
+
+
+def soften(data, amount):
+    """響きの山と谷の差を amount(0〜1)だけ縮める。射撃場の壁からの強い反射が、二度撃ちに聞こえるのを防ぐ"""
+    w = np.hanning(int(0.06 * RATE))
+    level = np.sqrt(np.convolve(data**2, w / w.sum(), mode='same'))
+    t = np.arange(len(data)) / RATE
+    # 録音そのものの減り方を基準にして、そこからはみ出た分だけを抑える
+    use = level > level.max() * 1e-3
+    slope, base = np.polyfit(t[use], np.log(level[use]), 1)
+    return data * (np.exp(base + slope * t) / np.maximum(level, 1e-5)) ** amount
+
+
+def limit(data, over):
+    """突き出た山だけを over(dB)ぶん抑える。録音の質感を壊さずに音量をかせぐ"""
+    ceiling = np.abs(data).max() * 10 ** (-over / 20)
+    x = data / ceiling
+    knee = 0.6
+    big = np.abs(x) > knee
+    x[big] = np.sign(x[big]) * (knee + (1 - knee) * np.tanh((np.abs(x[big]) - knee) / (1 - knee)))
+    return x
+
+
 def save(name, data, fade=0.12):
-    peak = np.abs(data).max()
-    data = data * min(1, 0.95 / peak)
+    data = band(data, low=55)
+    data = data * 0.95 / np.abs(data).max()
     n = int(fade * RATE)
     data[-n:] *= np.linspace(1, 0, n) ** 2
     # ゲーム側で直接読めるよう、余計な情報のない 16bit の WAV にする
@@ -105,46 +127,106 @@ def save(name, data, fade=0.12):
     subprocess.run(cmd, input=data.astype(np.float32).tobytes(), check=True)
 
 
-def shot(name, seconds, near, far, *, thick, hold, tail, low, bright, loud, high=None):
-    """近くの録音(破裂)に、離れた録音(響き)を重ねる。near と far は (ファイル, 秒, マイク)。
-    hold は破裂が消えていく速さ、tail は響きの (大きさ, 消えていく速さ)、low は低音の (始まり, 終わり, 速さ, 消える速さ, 大きさ)"""
-    for i, (file, at, ch) in enumerate(near):
-        t = np.arange(int(seconds * RATE)) / RATE
-        body = shelf(thicken(cut(load(file, ch), at, seconds), thick), 1800, bright) * np.exp(-np.clip(t - 0.012, 0, None) * hold)
-        body /= np.abs(body).max()
-        far_file, far_at, far_ch = far[i % len(far)]
-        # 離れた録音の、破裂が過ぎた後の響きだけを使う
-        room = cut(load(far_file, far_ch), far_at, seconds + 0.06)[-len(t) :]
-        room = band(decaying(room, tail[1]), low=250) * np.clip(t / 0.015, 0, 1)
-        burst, drive = crush(body, loud)
-        # 低音は潰さずに足す。一緒に潰すと、電子音のような唸りになる
-        mixed = np.tanh(burst + room * tail[0] + punch(seconds, *low[:4]) * low[4])
-        mixed = band(mixed, high=high) if high else mixed
-        mixed *= 0.95 / np.abs(mixed).max()
-        print(f'{name}_{i:<3} 潰し具合 {drive:4.1f}  大きさ {phone_level(mixed):5.1f}dB')
-        save(f'{name}_{i}', mixed)
+LIB = 'Prepared SFX Library'
+
+
+def layer(files, gain, *, rate=1.0, low=None, high=None, at=0.0, skip=0.0, even=0.0, length=None):
+    """銃声に重ねる録音。files は (ファイル, 発砲の秒, マイク) の一覧で、1発ごとに順に使う。
+    rate は再生の速さ、at は鳴らし始める秒、even は響きのならし具合。
+    skip は頭を飛ばす秒。離れた録音の、最初の反射が届く所から使うと、響きが発砲の直後につながる"""
+    return dict(files=files, gain=gain, rate=rate, low=low, high=high, at=at, skip=skip, even=even, length=length)
+
+
+def gun(name, seconds, takes, over, *layers):
+    """実際の録音だけを重ねて、1つの銃声にする。電子音は足さない"""
+    for i in range(takes):
+        mixed = np.zeros(int(seconds * RATE))
+        for spec in layers:
+            file, at, ch = spec['files'][i % len(spec['files'])]
+            span = spec['length'] or seconds
+            seg = repitch(cut(load(file, ch), at, (span + spec['skip']) * spec['rate'] + 0.01), spec['rate'])
+            if spec['even']:
+                seg = soften(seg, spec['even'])
+            seg = seg[int(spec['skip'] * RATE) :]
+            if spec['skip']:
+                seg = seg * np.clip(np.arange(len(seg)) / (0.012 * RATE), 0, 1)
+            if spec['low'] or spec['high']:
+                seg = band(seg, low=spec['low'], high=spec['high'])
+            seg = fit(seg, span) * np.minimum(1, np.linspace(6, 0, int(span * RATE)))
+            start = int(spec['at'] * RATE)
+            n = min(len(seg), len(mixed) - start)
+            mixed[start : start + n] += seg[:n] * spec['gain']
+        out = limit(mixed, over)
+        print(f'{name}_{i}  大きさ {phone_level(out * 0.95 / np.abs(out).max()):5.1f}dB')
+        save(f'{name}_{i}', out)
 
 
 def guns():
-    lib = 'Prepared SFX Library'
-    ar, ar_far = f'{lib}/AR-15/D_32P.wav', f'{lib}/AR-15/D_24P.wav'
-    shot('shotAr', 0.5, [(ar, 0.70, 1), (ar, 5.65, 1), (ar, 0.70, 1), (ar, 5.65, 1)], [(ar_far, 0.55, 0), (ar_far, 3.91, 0), (ar_far, 3.91, 1), (ar_far, 0.55, 1)],
-         thick=0.8, hold=13, tail=(0.85, 11), low=(420, 110, 26, 20, 0.95), bright=1.5, loud=-6.5)
-    smg, smg_far = f'{lib}/PPSh/P_30P.wav', f'{lib}/Carl Gustav M45/G_20P.wav'
-    shot('shotSmg', 0.3, [(smg, t, 0) for t in (0.97, 4.39, 8.24, 11.42)], [(smg_far, 0.34, 0), (smg_far, 2.25, 0)],
-         thick=0.75, hold=22, tail=(0.7, 19), low=(560, 170, 40, 34, 0.8), bright=1.3, loud=-7)
-    sg, sg_far = f'{lib}/Nova/O_21P.wav', f'{lib}/Nova/O_17P.wav'
-    shot('shotSg', 0.9, [(sg, 0.43, 1), (sg, 3.46, 1), (sg, 0.43, 1), (sg, 3.46, 1)], [(sg_far, 0.69, 0), (sg_far, 3.71, 0), (sg_far, 3.71, 1), (sg_far, 0.69, 1)],
-         thick=0.65, hold=11, tail=(0.55, 7.5), low=(260, 60, 26, 19, 0.7), bright=2.6, loud=-7)
-    dmr, dmr_far = f'{lib}/Mosin Nagant/M_21P.wav', f'{lib}/Mosin Nagant/M_26P.wav'
-    shot('shotDmr', 1.2, [(dmr, t, 1) for t in (1.03, 5.02, 9.15, 14.13)], [(dmr_far, 1.14, 0), (dmr_far, 6.10, 0)],
-         thick=0.6, hold=15, tail=(0.5, 6), low=(320, 65, 32, 23, 0.55), bright=4, loud=-6.5)
-    # 敵の銃は離れた録音を主役にし、高音を削って自分の銃声と区別する
-    sks = f'{lib}/SKS/U_19P.wav'
-    shot('shotEnemy', 0.45, [(sks, t, 0) for t in (2.61, 8.01, 12.79)], [(sks, 2.61, 1), (sks, 8.01, 1)],
-         thick=0.35, hold=20, tail=(0.36, 12), low=(360, 130, 34, 32, 0.3), bright=1.8, loud=-11, high=2800)
-    shot('shotSniper', 1.0, [(dmr_far, t, 1) for t in (1.14, 6.10, 10.74)], [(dmr_far, 1.14, 0), (dmr_far, 6.10, 0)],
-         thick=0.5, hold=12, tail=(0.5, 6.5), low=(400, 75, 30, 22, 0.4), bright=2.6, loud=-6.5, high=6500)
+    ak = [(f'{LIB}/AK-47/C_28P.wav', t, 0) for t in (0.61, 3.25, 6.02, 9.15)]
+    ar15 = [(f'{LIB}/AR-15/D_32P.wav', t, 1) for t in (0.70, 5.65)]
+    # ライノ: AR-15 の鋭さに、低く落とした AK-47 の太さと、重い金具の音
+    gun('shotAr', 0.55, 4, 11,
+        layer(ar15, 1.0),
+        layer(ak, 1.1, rate=0.72, high=2600),
+        layer([(f'{LIB}/AK-47/C_31P.wav', 0.33, 0), (f'{LIB}/AK-47/C_31P.wav', 4.41, 1)], 1.0, skip=0.10, even=0.6, at=0.006),
+        layer([('mech/assaultriflereload1_0.wav', 0.28, 0)], 0.13, rate=0.85, low=500, at=0.04, length=0.09))
+    ppsh = [(f'{LIB}/PPSh/P_30P.wav', t, 0) for t in (0.98, 4.40, 8.26, 11.44)]
+    # ホーネット: 高めに上げた短機関銃に、遊底の細かい金属音を重ねて、羽音のような唸りにする
+    gun('shotSmg', 0.32, 4, 10,
+        layer(ppsh, 1.0, rate=1.12),
+        layer([(f'{LIB}/Walther PPQ/X_39P.wav', t, 0) for t in (1.40, 6.44, 10.66)], 0.7, low=300),
+        layer(ppsh, 0.35, rate=1.12, at=0.0065, low=900),
+        layer(ppsh, 0.22, rate=1.12, at=0.013, low=900),
+        layer([(f'{LIB}/Carl Gustav M45/G_20P.wav', 0.34, 0), (f'{LIB}/Carl Gustav M45/G_20P.wav', 2.25, 0)], 1.1, skip=0.17, even=0.75, at=0.005),
+        layer([('mech/reload.wav', 1.08, 0)], 0.16, rate=1.35, low=1500, at=0.028, length=0.045))
+    # ブルドッグ: 12ゲージ2丁を重ね、片方を大きく落として吠えるような低さにする。最後にポンプを引く
+    gun('shotSg', 0.95, 4, 13,
+        layer([(f'{LIB}/Nova/O_21P.wav', 0.43, 1), (f'{LIB}/Nova/O_21P.wav', 3.46, 1)], 1.0),
+        layer([(f'{LIB}/Mossberg/N_30P.wav', 1.69, 0), (f'{LIB}/Mossberg/N_30P.wav', 4.96, 0)], 1.4, rate=0.55, high=2200),
+        layer([(f'{LIB}/Model 12/K_17P.wav', 0.90, 0), (f'{LIB}/Model 12/K_17P.wav', 7.05, 1)], 1.5, rate=0.85, skip=0.11, even=0.55, at=0.008),
+        layer([('mech/shotguncock_0.wav', 0.06, 0)], 0.14, low=250, at=0.40, length=0.3))
+    mosin = [(f'{LIB}/Mosin Nagant/M_21P.wav', t, 1) for t in (1.03, 5.02, 9.15, 14.13)]
+    far = f'{LIB}/Mosin Nagant/M_26P.wav'
+    # ヘロン: 鋭い一撃の後に、谷にこだまして遠ざかる長い響き
+    gun('shotDmr', 1.35, 4, 12,
+        layer(mosin, 1.0),
+        layer([(f'{LIB}/Tikka/W_29P.wav', 0.57, 1), (f'{LIB}/Tikka/W_29P.wav', 5.66, 1)], 0.9, rate=0.8, high=4000),
+        layer([(far, 1.14, 0), (far, 6.10, 0), (far, 10.74, 0)], 1.5, skip=0.12, even=0.4, at=0.008),
+        layer([(far, 6.10, 1), (far, 10.74, 1), (far, 1.14, 1)], 0.6, rate=0.9, skip=0.12, even=0.35, at=0.26, high=2200, length=1.1))
+    # 敵の銃は離れた録音だけを使い、高音を削って、自分の銃声と区別する
+    sks = f'{LIB}/SKS/U_19P.wav'
+    gun('shotEnemy', 0.5, 3, 9,
+        layer([(sks, t, 0) for t in (2.61, 8.01, 12.79)], 1.0, high=3200, length=0.09),
+        layer([(sks, t, 0) for t in (8.01, 12.79, 2.61)], 0.9, skip=0.13, even=0.6, at=0.008, high=2600))
+    arisaka = f'{LIB}/Arisaka/E_18P.wav'
+    gun('shotSniper', 1.1, 3, 11,
+        layer([(far, t, 1) for t in (1.14, 6.10, 10.74)], 1.0, high=7000, length=0.1),
+        layer([(arisaka, 4.48, 0)], 0.8, rate=0.8, high=2500, length=0.1),
+        layer([(far, t, 1) for t in (6.10, 10.74, 1.14)], 1.4, skip=0.12, even=0.4, at=0.008, high=5000))
+
+
+def voices():
+    """敵の声。(出力名, 元の録音, 再生の速さ, 最大の長さ)。敵の種類ごとに別の人の声を使う"""
+    picks = {
+        'gruntSpot': (['1yell6', '1yell7', '1yell14'], 0.92, 0.6),
+        'gruntDie': (['1yell3', '1yell5', '1yell11'], 0.92, 0.75),
+        'rusherCry': (['3yell1', '3yell2', '3yell9'], 0.84, 1.3),
+        'rusherDie': (['3yell5', '3yell8'], 0.82, 0.85),
+        'marksmanSpot': (['yell12', 'yell13'], 0.96, 0.6),
+        'marksmanDie': (['yell6', 'yell8'], 0.96, 0.75),
+    }
+    for name, (files, rate, longest) in picks.items():
+        for i, file in enumerate(files):
+            data = load(f'yelling sounds/{file}.wav')
+            step = int(0.01 * RATE)
+            level = np.sqrt((data[: len(data) // step * step].reshape(-1, step) ** 2).mean(1))
+            loud = np.where(level > level.max() * 0.06)[0]
+            seg = repitch(data[max(0, loud[0] - 1) * step : (loud[-1] + 4) * step], rate)[: int(longest * RATE)]
+            # 銃声の中でも聞き取れるよう、低音を削り、声の芯(2〜4kHz)を少し持ち上げる
+            seg = shelf(band(seg, low=180), 2200, 1.6)
+            seg[: step // 2] *= np.linspace(0, 1, step // 2)
+            save(f'{name}_{i}', limit(seg, 6), fade=0.08)
+            print(f'{name}_{i}  {len(seg) / RATE:.2f}秒')
 
 
 def kill():
@@ -182,3 +264,4 @@ def kill():
 OUT.mkdir(parents=True, exist_ok=True)
 guns()
 kill()
+voices()
