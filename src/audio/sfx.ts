@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { SOUND, type WeaponId } from '../config/balance';
+import { renderKill, renderShot, SHOTS } from './gunfire';
 
 /**
  * 効果音は起動時に波形を計算し、Phaser の音声キャッシュへ登録する。
@@ -91,59 +92,24 @@ function tone(at: number, freq: number, decay: number): Voice {
   };
 }
 
-/** 発砲音の型。はじける高音(crack)と、押し出す低音(punch)を重ねる */
-function gunshot(
-  rate: number,
-  crack: { from: number; to: number; close: number; gain: number; decay: number },
-  punch: { from: number; to: number; speed: number; gain: number; decay: number },
-): Voice {
-  const n = filteredNoise(rate, (t) => crack.to + crack.from * Math.exp(-t * crack.close));
-  const s = sweep(rate, punch.from, punch.to, punch.speed);
-  return (t) => n(t) * crack.gain * Math.exp(-t * crack.decay) + s(t) * punch.gain * Math.exp(-t * punch.decay);
-}
-
 /** 複数の音を重ねる */
 function mix(gain: number, ...voices: Voice[]): Voice {
   return (t) => gain * voices.reduce((sum, v) => sum + v(t), 0);
 }
 
-const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }> = {
-  shotAr: {
-    seconds: 0.24,
-    make: (rate) =>
-      gunshot(rate, { from: 8000, to: 900, close: 45, gain: 2.1, decay: 26 }, { from: 210, to: 52, speed: 38, gain: 0.9, decay: 20 }),
-  },
-  // 軽く乾いた音
-  shotSmg: {
-    seconds: 0.15,
-    make: (rate) =>
-      gunshot(rate, { from: 9000, to: 1500, close: 60, gain: 1.9, decay: 42 }, { from: 300, to: 95, speed: 50, gain: 0.7, decay: 34 }),
-  },
-  // 重く長い音
-  shotSg: {
-    seconds: 0.45,
-    make: (rate) =>
-      gunshot(rate, { from: 5500, to: 420, close: 22, gain: 2.8, decay: 12 }, { from: 160, to: 36, speed: 22, gain: 1.4, decay: 10 }),
-  },
-  // 鋭い破裂と、尾を引く響き
-  shotDmr: {
-    seconds: 0.5,
-    make: (rate) => {
-      const shot = gunshot(rate, { from: 11000, to: 700, close: 30, gain: 2.6, decay: 18 }, { from: 280, to: 44, speed: 30, gain: 1.2, decay: 13 });
-      const tail = filteredNoise(rate, () => 900);
-      return (t) => shot(t) + tail(t) * 0.8 * Math.exp(-t * 7);
-    },
-  },
-  shotEnemy: {
-    seconds: 0.2,
-    make: (rate) =>
-      gunshot(rate, { from: 2200, to: 500, close: 40, gain: 2, decay: 30 }, { from: 330, to: 120, speed: 30, gain: 0.5, decay: 28 }),
-  },
-  shotSniper: {
-    seconds: 0.5,
-    make: (rate) =>
-      gunshot(rate, { from: 7000, to: 600, close: 26, gain: 2.4, decay: 11 }, { from: 420, to: 60, speed: 26, gain: 0.9, decay: 13 }),
-  },
+/** 銃声とキル音は、機械的な繰り返しに聞こえないよう、少しずつ違う波形を何通りか作っておく */
+const TAKES = {
+  shotAr: (rate) => renderShot(rate, SHOTS.ar),
+  shotSmg: (rate) => renderShot(rate, SHOTS.smg),
+  shotSg: (rate) => renderShot(rate, SHOTS.sg),
+  shotDmr: (rate) => renderShot(rate, SHOTS.dmr),
+  shotEnemy: (rate) => renderShot(rate, SHOTS.enemy),
+  shotSniper: (rate) => renderShot(rate, SHOTS.sniper),
+  kill: renderKill,
+} satisfies Partial<Record<SfxName, (rate: number) => Float32Array>>;
+const TAKE_COUNT = 4;
+
+const VOICES: Record<Exclude<SfxName, keyof typeof TAKES>, { seconds: number; make: (rate: number) => Voice }> = {
   // 予告線: 発砲に向けて高くなる
   laser: {
     seconds: 1.1,
@@ -182,18 +148,6 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
     seconds: 0.07,
     make: () => (t) =>
       (Math.sin(TAU * 1750 * t) * 0.6 + Math.sin(TAU * 2630 * t) * 0.3 + noise() * 0.25 * Math.exp(-t * 300)) * Math.exp(-t * 70),
-  },
-  kill: {
-    seconds: 0.34,
-    make: (rate) => {
-      const punch = sweep(rate, 260, 48, 26);
-      const crunch = filteredNoise(rate, (t) => 700 + 4500 * Math.exp(-t * 30));
-      return (t) => {
-        const u = t - 0.045;
-        const ding = u < 0 ? 0 : (Math.sin(TAU * 1180 * u) + Math.sin(TAU * 1770 * u) * 0.6) * Math.exp(-u * 17) * 0.42;
-        return punch(t) * 0.8 * Math.exp(-t * 15) + crunch(t) * 1.4 * Math.exp(-t * 32) + ding;
-      };
-    },
   },
   wall: {
     seconds: 0.06,
@@ -284,25 +238,39 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
   },
 };
 
+/** 音ごとの、再生できる波形のキー */
+const playable = new Map<SfxName, string[]>();
+
 export function generateSfx(scene: Phaser.Scene): void {
   // 音声が使えない環境では context がない。その場合は無音で続行する
   if (!(scene.sound instanceof Phaser.Sound.WebAudioSoundManager)) return;
   const ctx = scene.sound.context;
   const rate = ctx.sampleRate;
+  const { audio } = scene.cache;
+  const add = (key: string, data: Float32Array) => {
+    const buffer = ctx.createBuffer(1, data.length, rate);
+    buffer.getChannelData(0).set(data);
+    audio.add(key, buffer);
+  };
 
-  for (const name of Object.keys(VOICES) as SfxName[]) {
+  for (const [name, render] of Object.entries(TAKES) as [SfxName, (rate: number) => Float32Array][]) {
+    const keys = Array.from({ length: TAKE_COUNT }, (_, i) => `${SFX[name]}_${i}`);
+    for (const key of keys) if (!audio.exists(key)) add(key, render(rate));
+    playable.set(name, keys);
+  }
+
+  for (const [name, { seconds, make }] of Object.entries(VOICES) as [SfxName, { seconds: number; make: (rate: number) => Voice }][]) {
     const key = SFX[name];
-    if (scene.cache.audio.exists(key)) continue;
-    const { seconds, make } = VOICES[name];
-    const buffer = ctx.createBuffer(1, Math.ceil(rate * seconds), rate);
-    const data = buffer.getChannelData(0);
+    playable.set(name, [key]);
+    if (audio.exists(key)) continue;
+    const data = new Float32Array(Math.ceil(rate * seconds));
     const voice = make(rate);
     const fade = rate * 0.008;
     for (let i = 0; i < data.length; i++) {
       // tanh で潰して音圧を稼ぎ、末尾はノイズが乗らないよう絞る
       data[i] = Math.tanh(voice(i / rate) * 1.4) * Math.min(1, (data.length - i) / fade);
     }
-    scene.cache.audio.add(key, buffer);
+    add(key, data);
   }
 }
 
@@ -335,20 +303,27 @@ export interface PlayOptions {
   gain?: number;
   /** 音程(セント)。省略時は毎回少しばらつかせる */
   detune?: number;
+  /** 左右の位置。-1 が左端、1 が右端 */
+  pan?: number;
 }
 
-/** 音ごとの、最後に鳴らした時刻 */
-const lastPlayed = new Map<SfxName, number>();
+/** 音ごとの、最後に鳴らした時刻と波形 */
+const lastPlayed = new Map<SfxName, { at: number; key: string }>();
 
-export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune }: PlayOptions = {}): void {
-  const key = SFX[name];
-  if (gain <= 0 || !scene.cache.audio.exists(key)) return;
+export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune, pan = 0 }: PlayOptions = {}): void {
+  const keys = playable.get(name);
+  if (gain <= 0 || !keys) return;
+  const last = lastPlayed.get(name);
   const now = performance.now();
-  if (now - (lastPlayed.get(name) ?? -Infinity) < SOUND.minGapMs) return;
-  lastPlayed.set(name, now);
+  if (last && now - last.at < SOUND.minGapMs) return;
+  // 同じ波形が続くと機械的に聞こえるので、直前とは違うものを選ぶ
+  const fresh = keys.filter((k) => k !== last?.key);
+  const key = Phaser.Utils.Array.GetRandom(fresh.length > 0 ? fresh : keys);
+  lastPlayed.set(name, { at: now, key });
   scene.sound.play(key, {
     volume: SOUND[name] * gain,
     detune: detune ?? (Math.random() * 2 - 1) * SOUND.detune,
+    pan,
   });
 }
 

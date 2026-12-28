@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { createLoop, playSfx, SHOT_SFX } from '../audio/sfx';
+import { createLoop, playSfx, SHOT_SFX, type SfxName } from '../audio/sfx';
 import {
   BULLET,
   CAMERA,
@@ -626,21 +626,20 @@ export class RaidScene extends Phaser.Scene {
         this.fx.spotted(e.x, e.y);
         this.alertSquad(e);
       }
-      const gain = this.nearness(e.x, e.y);
       switch (intent.action) {
         case 'shoot':
           this.enemyShoot(e, intent.angle);
           break;
         case 'aim':
-          playSfx(this, 'laser', { gain, detune: 0 });
+          this.playAt('laser', e.x, e.y, 0);
           break;
         case 'charge':
-          playSfx(this, 'rusherCry', { gain });
+          this.playAt('rusherCry', e.x, e.y);
           break;
         case 'swing':
         case 'melee':
           this.fx.slash(e.x, e.y, intent.angle);
-          playSfx(this, 'melee', { gain });
+          this.playAt('melee', e.x, e.y);
           if (intent.action === 'melee') {
             this.hurtPlayer(RUSHER.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
           }
@@ -668,7 +667,7 @@ export class RaidScene extends Phaser.Scene {
       tail: sniper ? BULLET.sniperTracer : BULLET.enemyTracer,
     });
     this.fx.shot(e.x, e.y, angle, { barrel: BULLET.enemyBarrel, flash: sniper ? 1.2 : 0.75, casing: false });
-    playSfx(this, sniper ? 'shotSniper' : 'shotEnemy', { gain: this.nearness(e.x, e.y) });
+    this.playAt(sniper ? 'shotSniper' : 'shotEnemy', e.x, e.y);
   }
 
   /** 発見者と同じ小隊に、自機の位置を伝える */
@@ -680,7 +679,7 @@ export class RaidScene extends Phaser.Scene {
 
   private onBulletWall(b: Bullet, x: number, y: number): void {
     this.fx.wallHit(x, y, b.dx, b.dy);
-    playSfx(this, 'wall', { gain: this.nearness(x, y) });
+    this.playAt('wall', x, y);
   }
 
   private onBulletHit(b: Bullet, target: Player | Enemy, x: number, y: number): void {
@@ -740,9 +739,12 @@ export class RaidScene extends Phaser.Scene {
     this.endRaid('dead', PLAYER.deathDelayMs);
   }
 
-  /** 自機に近いほど 1、聞こえない距離で 0 */
-  private nearness(x: number, y: number): number {
-    return Math.max(0, 1 - Math.hypot(x - this.player.x, y - this.player.y) / SOUND.hearRange);
+  /** マップ上の場所から鳴る音。自機から遠いほど小さく、左右の位置に合わせて振り分ける */
+  private playAt(name: SfxName, x: number, y: number, detune?: number): void {
+    const dx = x - this.player.x;
+    const gain = Math.max(0, 1 - Math.hypot(dx, y - this.player.y) / SOUND.hearRange);
+    const pan = Phaser.Math.Clamp(dx / SOUND.panRange, -1, 1) * SOUND.panMax;
+    playSfx(this, name, { gain, detune, pan });
   }
 
   /** 照準・移動方向に少しカメラを先行させて見通しを良くする */
