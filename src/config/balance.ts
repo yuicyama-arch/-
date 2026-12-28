@@ -21,7 +21,7 @@ export const PLAYER = {
   /** 当たり判定の半径(px) */
   radius: 14,
   /** 非戦闘この時間で自動回復開始 */
-  regenDelayMs: 5000,
+  regenDelayMs: 4000,
   /** 自動回復量(HP/s) */
   regenPerSec: 20,
   /** 倒れてからリザルト画面へ移るまでの時間 */
