@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { playSfx } from '../audio/sfx';
+import { playSfx, soundFiles } from '../audio/sfx';
 import { loadSave } from '../meta/Save';
 import { loadSettings, saveSettings } from '../meta/Settings';
 import { deploy } from './LoadoutScene';
@@ -48,6 +48,9 @@ export class MenuScene extends Phaser.Scene {
     const tap = this.text(cx, height * 0.53, 'TAP TO START', 22, '#e6edf3');
     this.tweens.add({ targets: tap, alpha: 0.3, duration: 700, yoyo: true, repeat: -1 });
     this.text(cx, height - 24, `倉庫  スクラップ ${save.scrap}   設計図のかけら ${save.blueprint}`, 13, '#9aa4b2');
+
+    const { ready, total } = soundFiles;
+    this.text(cx, 18, `音源 ${ready}/${total}`, 12, ready === total ? '#6b7480' : '#ff6a55');
 
     const y = height * 0.75;
     this.button(cx - 135, y, 160, '操作の配置設定', () => this.scene.start('Controls'));
