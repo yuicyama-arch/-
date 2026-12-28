@@ -9,8 +9,8 @@ interface Point {
 }
 
 export interface Pose {
-  /** 腕と銃を後ろへ引く長さ(反動・壁) */
-  back?: number;
+  /** 反動で銃が後ろへ下がる長さ */
+  kick?: number;
   /** 狙いからさらに腕を回す角度(ラジアン)。正で振り下ろす */
   swing?: number;
 }
@@ -33,8 +33,8 @@ const { Linear: lerp, DegToRad } = Phaser.Math;
 
 /**
  * 横から見たキャラの絵を、部品ごとに動かして組み立てる。
- * - 腕と銃は肩で回す。銃口は必ず、体の中心から狙った方向へ伸ばした線の上に来る
- *   (弾は中心から飛ぶので、ずれると弾道と銃口が食い違って見える)。体が揺れても腕は揺らさない
+ * - 腕と銃は肩で回し、銃身を狙う方向へまっすぐ向ける。弾と照準線は、銃身を延ばした線(bore)の上を通す。
+ *   体が揺れても腕は揺らさない
  * - 脚は、足の置き場所を先に決めて、膝の曲がりを逆算する
  * - 頭は首で回し、狙う高さへ顔を向ける
  * - 弾の当たり判定(hitShapes)も、絵を置くのと同じ計算で動かす
@@ -57,7 +57,7 @@ export class Rig {
   private readonly gun?: Part;
   private readonly scarf?: Part;
   private readonly muzzle: Point;
-  /** 狙いの線から外れた所にある武器の先(棍棒) */
+  /** 銃口の代わりに壁を避ける、武器の先(棍棒)。肩から見た位置 */
   private readonly tip?: Point;
 
   /** 右向きなら 1、左向きなら -1 */
@@ -85,7 +85,10 @@ export class Rig {
   ) {
     this.spec = RIGS[kind];
     this.muzzle = gun ? { x: gun.length, y: this.spec.muzzle.y } : this.spec.muzzle;
-    if (kind === 'rusher') this.tip = RIGS.rusher.tip;
+    if (kind === 'rusher') {
+      const { tip, shoulder } = RIGS.rusher;
+      this.tip = { x: tip.x - shoulder.x, y: tip.y - shoulder.y };
+    }
     const tex = rigTex(kind);
     const add = (key: string): Part => host.scene.add.image(host.x, host.y, key);
     const leg = (): Leg => ({ boot: add(tex.boot), thigh: add(tex.thigh), shin: add(tex.shin) });
@@ -104,9 +107,26 @@ export class Rig {
     this.clearTint();
   }
 
-  /** 体の中心から銃口までの距離 */
-  reach(facing: number): number {
-    return this.solve(facing).reach;
+  /** 銃身を延ばした線。x, y は線の上で体の中心にいちばん近い点(弾の出発点)、reach はそこから銃口までの距離 */
+  bore(facing: number): { x: number; y: number; reach: number } {
+    const side = this.sideFor(facing);
+    const m = this.onArm(this.muzzle, facing, side);
+    const off = this.boreOffset(facing, side);
+    const cos = Math.cos(facing);
+    const sin = Math.sin(facing);
+    return { x: this.host.x - sin * off, y: this.host.y + cos * off, reach: m.x * cos + m.y * sin };
+  }
+
+  /** 体の中心から見て angle の向き、distance 先にある点を、銃身の線が通るようにする狙いの向き */
+  aimAt(angle: number, distance: number): number {
+    const solve = (side: number) => {
+      let facing = angle;
+      for (let i = 0; i < 3; i++) facing = angle - Math.asin(Phaser.Math.Clamp(this.boreOffset(facing, side) / distance, -1, 1));
+      return facing;
+    };
+    const side = this.sideFor(angle);
+    const facing = solve(side);
+    return this.sideFor(facing) === side ? facing : solve(-side);
   }
 
   setDepth(depth: number): void {
@@ -148,31 +168,29 @@ export class Rig {
   }
 
   /** host の今の位置・大きさ・濃さに、すべての部品を合わせる */
-  pose(facing: number, { back = 0, swing = 0 }: Pose = {}): void {
+  pose(facing: number, { kick = 0, swing = 0 }: Pose = {}): void {
     this.nextShape = 0;
     this.hitReach = 0;
-    const cos = Math.cos(facing);
-    // 真上や真下を狙っている時に、左右へばたつかせない
-    if (cos * this.side < -0.1) this.side = this.side === 1 ? -1 : 1;
+    this.side = this.sideFor(facing);
     this.poseBody(facing);
-    this.poseArm(facing + this.dodge, back, swing);
+    this.poseArm(facing + this.dodge, kick, swing);
     for (const p of this.parts) p.setAlpha(this.host.alpha);
   }
 
   /**
-   * 腕と銃が壁に入らないようにする。少しなら後ろへ引き、足りなければ壁に沿う向きへそらす。
-   * room は、体の中心からその向きへ、壁までの距離。返り値は後ろへ引く長さ
+   * 腕と銃が壁に入らないよう、肩を軸に、壁に沿う向きへそらす。後ろへ引くと肩が胴から外れて見えるので、引かない。
+   * room は、体の中心からその向きへ、壁までの距離
    */
-  avoidWalls(facing: number, dtMs: number, room: (angle: number) => number): number {
-    const { tip } = this;
-    const need = tip ? Math.hypot(tip.x, tip.y) : this.reach(facing);
-    // 武器の先がある向き
-    const at = facing + (tip ? Math.atan2(tip.y, tip.x) * this.side : 0);
-    const fits = (deg: number) => room(at + DegToRad(deg)) >= need - FEEL.gunPullMax;
+  avoidWalls(facing: number, dtMs: number, room: (angle: number) => number): void {
+    const side = this.sideFor(facing);
+    const fits = (deg: number) => {
+      const end = this.onArm(this.tip ?? this.muzzle, facing + DegToRad(deg), side);
+      return room(Math.atan2(end.y, end.x)) >= Math.hypot(end.x, end.y);
+    };
     let target = 0;
     if (!fits(0)) {
       // 体の前側へそらす。真横を向いている時は下げる。すでにそらしていれば同じ側を保ち、左右へ迷って震えるのを防ぐ
-      const front = Math.sin(facing) > 0.5 ? -this.side : this.side;
+      const front = Math.sin(facing) > 0.5 ? -side : side;
       const first = this.dodge === 0 ? front : Math.sign(this.dodge);
       for (let deg = 5; deg <= FEEL.gunTurnMax && target === 0; deg += 5) {
         const other = deg - FEEL.gunTurnBias;
@@ -182,7 +200,6 @@ export class Rig {
     }
     this.dodge = lerp(this.dodge, target, 1 - Math.exp((-FEEL.gunTurnSpeed * dtMs) / 1000));
     if (target === 0 && Math.abs(this.dodge) < 0.01) this.dodge = 0;
-    return Phaser.Math.Clamp(need - room(at + this.dodge), 0, FEEL.gunPullMax);
   }
 
   /** 部品の並びを崩さずに、全体を1枚の絵のように転がす動きを作る。返り値へ、動いた距離・角度・大きさ・濃さを渡す */
@@ -292,14 +309,18 @@ export class Rig {
     this.hitReach = Math.max(this.hitReach, Math.hypot(x0 - x, y0 - y) + r, Math.hypot(x1 - x, y1 - y) + r);
   }
 
-  private poseArm(facing: number, back: number, swing: number): void {
+  private poseArm(facing: number, kick: number, swing: number): void {
     const { host, side, spec, muzzle } = this;
     const { scale } = host;
     const left = side < 0;
-    const sway = DegToRad(spec.armSway) * this.stride * this.moving * Math.sin(this.phase * Math.PI * 2);
-    const angle = this.solve(facing).angle + (swing + sway) * side;
-    const x = host.x + spec.shoulder.x * side * scale - Math.cos(facing) * back;
-    const y = host.y + spec.shoulder.y * scale - Math.sin(facing) * back;
+    // 壁を避けている間は、腕を振ると壁に入るので止める
+    const free = Math.max(0, 1 - Math.abs(this.dodge) * 4);
+    const sway = free * DegToRad(spec.armSway) * this.stride * this.moving * Math.sin(this.phase * Math.PI * 2);
+    const angle = this.armAngle(facing, side) + (swing + sway) * side;
+    // 腕は肩から外れて見えない分だけ下げ、残りの反動は銃だけを滑らせる
+    const give = Math.min(kick, GAIT.shoulderGive);
+    const x = host.x + spec.shoulder.x * side * scale - Math.cos(facing) * give;
+    const y = host.y + spec.shoulder.y * scale - Math.sin(facing) * give;
     this.arm.setPosition(x, y).setRotation(angle).setFlipY(left).setScale(scale);
     const c = Math.cos(angle) * scale;
     const s = Math.sin(angle) * scale;
@@ -308,24 +329,37 @@ export class Rig {
     }
     if (!this.gun) return;
     const my = muzzle.y * side;
+    const mx = muzzle.x - (kick - give);
     this.gun
-      .setPosition(x + Math.cos(angle) * muzzle.x - Math.sin(angle) * my, y + Math.sin(angle) * muzzle.x + Math.cos(angle) * my)
+      .setPosition(x + Math.cos(angle) * mx - Math.sin(angle) * my, y + Math.sin(angle) * mx + Math.cos(angle) * my)
       .setRotation(angle)
       .setFlipY(left);
   }
 
-  /** 銃口が狙いの線に乗る腕の角度と、その時の中心から銃口までの距離 */
-  private solve(facing: number): { angle: number; reach: number } {
-    const cos = Math.cos(facing);
-    const sin = Math.sin(facing);
-    const sx = this.spec.shoulder.x * this.side;
-    const sy = this.spec.shoulder.y;
-    const length = Math.hypot(this.muzzle.x, this.muzzle.y);
-    const off = Math.asin((cos * sy - sin * sx) / length);
-    return {
-      angle: facing - off - Math.atan2(this.muzzle.y * this.side, this.muzzle.x),
-      reach: cos * sx + sin * sy + Math.cos(off) * length,
-    };
+  /** facing を狙う時の体の向き。真上や真下を狙っている時に、左右へばたつかせない */
+  private sideFor(facing: number): 1 | -1 {
+    if (Math.cos(facing) * this.side >= -0.1) return this.side;
+    return this.side === 1 ? -1 : 1;
+  }
+
+  /** 銃身が facing を向く時の腕の角度 */
+  private armAngle(facing: number, side: number): number {
+    return facing - DegToRad(this.spec.boreTilt) * side;
+  }
+
+  /** 体の中心から見た、腕の絵の上の点 p(肩が原点)の位置 */
+  private onArm(p: Point, facing: number, side: number): Point {
+    const angle = this.armAngle(facing, side);
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const y = p.y * side;
+    return { x: this.spec.shoulder.x * side + p.x * c - y * s, y: this.spec.shoulder.y + p.x * s + y * c };
+  }
+
+  /** 銃身の線が、体の中心からどれだけ横にずれているか(進む向きの右が正) */
+  private boreOffset(facing: number, side: number): number {
+    const m = this.onArm(this.muzzle, facing, side);
+    return m.y * Math.cos(facing) - m.x * Math.sin(facing);
   }
 }
 

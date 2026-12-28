@@ -109,8 +109,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
 
   /** 物理の移動が反映された後に呼び、体の絵と当たり判定を追従させる */
   syncRig(map: MapData, dtMs: number): void {
-    const pull = this.rig.avoidWalls(this.shownFacing, dtMs, (a) => map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
-    this.rig.pose(this.shownFacing, { back: this.kick + pull });
+    this.rig.avoidWalls(this.shownFacing, dtMs, (a) => map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
+    this.rig.pose(this.shownFacing, { kick: this.kick });
   }
 
   /** 茂み判定の結果を受け取り、透明度を切り替える */

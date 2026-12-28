@@ -24,6 +24,8 @@ export interface EnemyIntent {
    */
   action: 'none' | 'shoot' | 'swing' | 'melee' | 'aim';
   angle: number;
+  /** shoot で狙った点までの距離 */
+  range: number;
   /** このフレームで新たに発見した(小隊への伝達と「!」表示用) */
   spotted: boolean;
 }
@@ -31,6 +33,8 @@ export interface EnemyIntent {
 /** 狙撃の予告線 */
 export interface Laser {
   angle: number;
+  /** 狙った点までの距離 */
+  range: number;
   /** 0〜1。1 で発砲 */
   progress: number;
   /** 狙いが固定された */
@@ -60,7 +64,7 @@ export abstract class EnemyBrain {
   /** 向き(ラジアン) */
   facing: number;
 
-  protected readonly intent: EnemyIntent = { vx: 0, vy: 0, action: 'none', angle: 0, spotted: false };
+  protected readonly intent: EnemyIntent = { vx: 0, vy: 0, action: 'none', angle: 0, range: 0, spotted: false };
   /** 予告線を出している間だけ値が入る(狙撃役のみ) */
   laser: Laser | null = null;
   /** 殴る前の振りかぶり 0〜1(近接役のみ) */
@@ -352,6 +356,7 @@ class GruntBrain extends EnemyBrain {
     const aim = Math.atan2(dy + this.seenVy * lead, dx + this.seenVx * lead);
     this.intent.action = 'shoot';
     this.intent.angle = aim + ((this.rng() * 2 - 1) * GRUNT.spread * DEG) / 2;
+    this.intent.range = dist;
     this.burstLeft--;
     if (this.burstLeft > 0) {
       this.burstMs = GRUNT.burstIntervalMs;
@@ -521,10 +526,12 @@ class MarksmanBrain extends EnemyBrain {
         }
         this.facing = toPlayer;
         laser.angle = toPlayer;
+        laser.range = dist;
       }
       if (laser.progress < 1) return;
       this.intent.action = 'shoot';
       this.intent.angle = laser.angle;
+      this.intent.range = laser.range;
       this.laser = null;
       this.cooldownMs = MARKSMAN.cooldownMs * this.threat.interval;
       if (this.threat.skills.relocate) this.pickSpot(self);
@@ -553,7 +560,7 @@ class MarksmanBrain extends EnemyBrain {
     }
     if (this.cooldownMs <= 0 && dist <= MARKSMAN.range) {
       this.aimMs = 0;
-      this.laser = { angle: toPlayer, progress: 0, locked: false };
+      this.laser = { angle: toPlayer, range: dist, progress: 0, locked: false };
       this.intent.action = 'aim';
     }
   }
