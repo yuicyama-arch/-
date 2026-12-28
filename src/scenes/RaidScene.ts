@@ -7,6 +7,7 @@ import {
   EXTRACT,
   FEEL,
   GRUNT,
+  HIT,
   MARKSMAN,
   PLAYER,
   RAID,
@@ -21,6 +22,7 @@ import { Player } from '../entities/Player';
 import { CombatFx } from '../fx/CombatFx';
 import { TouchControls, type ControlState } from '../input/TouchControls';
 import { BulletSystem, type Bullet } from '../logic/Bullets';
+import type { HitZone } from '../logic/HitShapes';
 import { SquadLink, type PlayerView } from '../logic/EnemyBrain';
 import { levelPlan, type LevelPlan } from '../logic/Levels';
 import { rollLoot, type LootDrop } from '../logic/Loot';
@@ -65,6 +67,8 @@ interface Hit {
   damage: number;
   x: number;
   y: number;
+  /** 散弾が1つでも胴か頭に当たっていれば body */
+  zone: HitZone;
 }
 
 export class RaidScene extends Phaser.Scene {
@@ -129,7 +133,6 @@ export class RaidScene extends Phaser.Scene {
     this.map = new MapData(mapJson as RawMap);
     this.nav = new NavGrid(this.map);
     this.buildTilemap();
-    const walls = this.buildWalls();
 
     this.physics.world.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
     const save = loadSave();
@@ -149,17 +152,15 @@ export class RaidScene extends Phaser.Scene {
     this.spawnEnemies(setup.squads);
     // 倒して破棄した敵が衝突判定から自動で外れるよう、グループにまとめる
     this.enemyGroup = this.physics.add.group(this.enemies);
-    this.physics.add.collider(this.player, walls);
-    this.physics.add.collider(this.enemyGroup, walls);
     this.physics.add.collider(this.enemyGroup, this.enemyGroup);
     this.physics.add.collider(this.player, this.enemyGroup);
-    // 押し合いは壁との衝突より後に計算されるので、混み合うと壁へ押し込まれる。最後に必ず壁から出す
+    // 壁との衝突。押し合いで壁へ押し込まれることもあるので、すべて動かした後に、壁から出す
     this.physics.world.on(Phaser.Physics.Arcade.Events.WORLD_STEP, this.keepOutOfWalls, this);
 
     this.targets = [this.player, ...this.enemies];
     this.bullets = new BulletSystem<Player | Enemy>(this.map, {
       onWall: (b, x, y) => this.onBulletWall(b, x, y),
-      onHit: (b, target, x, y) => this.onBulletHit(b, target, x, y),
+      onHit: (b, target, x, y, zone) => this.onBulletHit(b, target, x, y, zone),
     });
 
     this.aimLine = this.add.graphics().setDepth(9);
@@ -198,7 +199,7 @@ export class RaidScene extends Phaser.Scene {
     for (const { body } of this.targets) {
       if (!body.enable) continue;
       const p = { x: body.center.x, y: body.center.y };
-      if (!this.map.pushOutOfWalls(p, body.halfWidth)) continue;
+      if (!this.map.pushOutOfWalls(p)) continue;
       body.position.x += p.x - body.center.x;
       body.position.y += p.y - body.center.y;
       body.updateCenter();
@@ -261,15 +262,6 @@ export class RaidScene extends Phaser.Scene {
   }
 
   /** 壁タイルを横に連結した矩形ごとに静的ボディを作る(見た目はタイルマップ側) */
-  private buildWalls(): Phaser.Physics.Arcade.StaticGroup {
-    const walls = this.physics.add.staticGroup();
-    for (const r of this.map.wallRects()) {
-      const zone = this.add.zone(r.x + r.w / 2, r.y + r.h / 2, r.w, r.h);
-      walls.add(zone);
-    }
-    return walls;
-  }
-
   /** 途中でやめるボタン。拾った物資を失うので、2回押して確定する */
   private addExitButton(): void {
     const btn = this.add
@@ -416,7 +408,7 @@ export class RaidScene extends Phaser.Scene {
     let best: Enemy | null = null;
     let bestDist = weapon.def.range;
     for (const e of this.enemies) {
-      const d = Math.hypot(e.x - x, e.y - y) - e.hitRadius;
+      const d = Math.hypot(e.x - x, e.y - y) - e.def.radius;
       if (d < bestDist && view.contains(e.x, e.y) && this.map.hasLineOfSight(x, y, e.x, e.y)) {
         best = e;
         bestDist = d;
@@ -677,15 +669,20 @@ export class RaidScene extends Phaser.Scene {
     this.playAt('wall', x, y);
   }
 
-  private onBulletHit(b: Bullet, target: Player | Enemy, x: number, y: number): void {
+  private onBulletHit(b: Bullet, target: Player | Enemy, x: number, y: number, zone: HitZone): void {
+    const damage = b.damage * (zone === 'limb' ? HIT.limbDamage : 1);
     if (target instanceof Player) {
-      this.hurtPlayer(b.damage, x, y, b.dx, b.dy);
+      this.hurtPlayer(damage * HIT.bulletToPlayer, x, y, b.dx, b.dy);
       return;
     }
-    target.takeDamage(b.damage, b.dx, b.dy);
+    target.takeDamage(damage, b.dx, b.dy);
     const hit = this.hits.get(target);
-    if (hit) hit.damage += b.damage;
-    else this.hits.set(target, { bullet: b, damage: b.damage, x, y });
+    if (hit) {
+      hit.damage += damage;
+      if (zone === 'body') hit.zone = zone;
+    } else {
+      this.hits.set(target, { bullet: b, damage, x, y, zone });
+    }
   }
 
   /** 同じフレームに当たった弾をまとめて、敵1体につき1回だけ演出する(散弾で音や数字が重ならないように) */
@@ -695,8 +692,8 @@ export class RaidScene extends Phaser.Scene {
         this.killEnemy(e, hit);
         continue;
       }
-      const { bullet: b, x, y, damage } = hit;
-      this.fx.enemyHit(e, b.volley, x, y, b.dx, b.dy, damage);
+      const { bullet: b, x, y, damage, zone } = hit;
+      this.fx.enemyHit(e, b.volley, x, y, b.dx, b.dy, damage, zone === 'limb');
       playSfx(this, 'hit');
       this.alertSquad(e);
     }
@@ -745,10 +742,9 @@ export class RaidScene extends Phaser.Scene {
     cam.setFollowOffset(-c.moveX * lead, -c.moveY * lead);
   }
 
-  private drawOverlays(time: number): void {
-    const { x, y, shownFacing, rig } = this.player;
-    this.player.syncRig(this.muzzle(x, y, shownFacing, rig.reach(shownFacing)));
-    for (const e of this.enemies) e.syncRig();
+  private drawOverlays(time: number, delta: number): void {
+    this.player.syncRig(this.map, delta);
+    for (const e of this.enemies) e.syncRig(delta);
     this.drawAimLine(time);
     this.drawLasers(time);
     this.drawZone(time);
@@ -794,7 +790,7 @@ export class RaidScene extends Phaser.Scene {
 
     // タップ射撃で狙っている相手
     const target = this.tapFire.target ?? this.holdTarget;
-    if (target) g.lineStyle(3, 0xffd84a, 0.95).strokeCircle(target.x, target.y, target.hitRadius + 9);
+    if (target) g.lineStyle(3, 0xffd84a, 0.95).strokeCircle(target.x, target.y, target.def.radius + 9);
   }
 
   /** 狙撃の予告線。発砲が近いほど太く濃くなり、狙いが固定されると白く点滅する */

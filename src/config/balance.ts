@@ -38,7 +38,7 @@ export const PLAYER = {
   hp: 100,
   /** 移動速度(px/s) */
   speed: 200,
-  /** 当たり判定の半径(px) */
+  /** ほかのキャラと押し合う時の半径(px)。弾は RIGS の hit、壁は WALL_BODY で判定する */
   radius: 14,
   /** 最後に被弾してからこの時間で自動回復開始。撃っても中断しない */
   regenDelayMs: 4000,
@@ -404,15 +404,66 @@ export type EnemyKind = 'grunt' | 'rusher' | 'marksman';
 
 /**
  * キャラの絵の組み立て(px)。絵は右向き。shoulder(肩)・hip(腰)・scarf(首)は当たり判定の中心から見た位置、
- * muzzle は肩から見た銃口、thigh と shin は太ももとすねの長さ、armSway は走る時に腕を振る角度(度)。
- * 自機の銃口の x は、武器の barrel を使う
+ * neck は頭が回る軸、muzzle は肩から見た銃口、thigh と shin は太ももとすねの長さ、armSway は走る時に腕を振る角度(度)。
+ * 自機の銃口の x は、武器の barrel を使う。
+ * tip は、狙いの線から外れた所にある武器の先(体の中心から見た位置)。
+ * hit は弾の当たり判定。head は首から、torso は体の中心から、arm は肩から見た位置で、[始点 x, y, 終点 x, y, 太さ(半径)]
  */
 export const RIGS = {
-  player: { shoulder: { x: -6, y: -3 }, muzzle: { x: 56, y: -1 }, hip: { x: -4.7, y: 12.3 }, thigh: 12.8, shin: 12.5, armSway: 0, scarf: { x: -5.3, y: -12.7 } },
-  grunt: { shoulder: { x: 0.5, y: 0 }, muzzle: { x: 40, y: -3.4 }, hip: { x: -3, y: 15 }, thigh: 13.5, shin: 13.1, armSway: 0 },
-  rusher: { shoulder: { x: -1.2, y: -1.7 }, muzzle: { x: 40, y: 0 }, hip: { x: -3, y: 13.3 }, thigh: 13.5, shin: 12.5, armSway: 9 },
-  marksman: { shoulder: { x: -1.2, y: 0.9 }, muzzle: { x: 63, y: -4.9 }, hip: { x: -3, y: 15.7 }, thigh: 13.5, shin: 13.1, armSway: 0 },
+  player: {
+    shoulder: { x: -6, y: -3 }, muzzle: { x: 56, y: -1 }, neck: { x: 3, y: -12.3 }, hip: { x: -4.7, y: 12.3 }, thigh: 12.8, shin: 12.5, armSway: 0, scarf: { x: -5.3, y: -12.7 },
+    hit: {
+      head: [{ x: 3.5, y: -2, r: 8 }],
+      torso: [[-4, -4, 1, -2, 8], [-4, 8, -3, 10, 7]],
+      arm: [[0, 0, 4, 9, 4], [4, 9, 17, 4, 4], [17, 4, 22, 4, 3], [31, 3, 37, 2, 3]],
+    },
+  },
+  grunt: {
+    shoulder: { x: 0.5, y: 0 }, muzzle: { x: 40, y: -3.4 }, neck: { x: 2.7, y: -11.8 }, hip: { x: -3, y: 15 }, thigh: 13.5, shin: 13.1, armSway: 0,
+    hit: {
+      head: [{ x: 1.5, y: -1, r: 7.5 }],
+      torso: [[-5, -3, 2, 1, 8], [-5, 11, -4, 14, 7.5]],
+      arm: [[4, -1, 13, 6, 4.5], [13, 6, 21, 0, 3.5], [21, 0, 26, -3, 2.5]],
+    },
+  },
+  rusher: {
+    shoulder: { x: -1.2, y: -1.7 }, muzzle: { x: 40, y: 0 }, tip: { x: 49, y: -33 }, neck: { x: 2.7, y: -13.7 }, hip: { x: -3, y: 13.3 }, thigh: 13.5, shin: 12.5, armSway: 9,
+    hit: {
+      head: [{ x: 2, y: -0.5, r: 7.5 }],
+      torso: [[-6, -4, 2, 0, 8.5], [-6, 10, -5, 13, 8]],
+      arm: [[5, -1, 14, 6, 4.5], [14, 6, 25, 4, 3.5], [10, -4, 25, -1, 3], [25, 0, 29, -1, 3]],
+    },
+  },
+  marksman: {
+    shoulder: { x: -1.2, y: 0.9 }, muzzle: { x: 63, y: -4.9 }, neck: { x: 2, y: -12 }, hip: { x: -3, y: 15.7 }, thigh: 13.5, shin: 13.1, armSway: 0,
+    hit: {
+      head: [{ x: 1.5, y: 0, r: 7.5 }],
+      torso: [[-5, -2, 1, 2, 8], [-5, 12, -4, 15, 7.5]],
+      arm: [[5, -1, 14, 6, 4.5], [14, 6, 23, 0, 3.5], [23, 0, 28, -3, 2.5]],
+    },
+  },
 } as const;
+
+/** 弾の当たり判定。形は RIGS の hit と脚の骨組みで決まり、動く絵にそのまま重なる */
+export const HIT = {
+  /** 腕・手・脚・足に当たった時のダメージの倍率。胴と頭は 1 倍 */
+  limbDamage: 0.8,
+  /** 敵の弾が自機に当たった時の倍率。判定が全身に広がって当たりやすくなった分の埋め合わせ */
+  bulletToPlayer: 0.8,
+  /** 太もも・すね・足の太さ(半径px)と、足首から足の両端(かかと・つま先)までの長さ */
+  thighRadius: 4.5,
+  shinRadius: 4,
+  bootRadius: 3,
+  heel: 2,
+  toe: 8,
+  sole: 1.5,
+} as const;
+
+/**
+ * 壁に対する体の大きさ(体の中心から、横・上・下へ px)。
+ * 下は靴の底まで。上は1マス(64px)の通路を通れるように頭の途中までにし、頭は奥の壁の手前の面に少し重なる
+ */
+export const WALL_BODY = { half: 16, up: 16, down: 39 } as const;
 
 export type RigKind = keyof typeof RIGS;
 
@@ -450,6 +501,10 @@ export const GAIT = {
   breathMs: 2400,
   /** 走り始めと止まる時のなめらかさ(小さいほど素早い) */
   easeMs: 70,
+  /** 狙う高さに合わせて頭を傾ける割合と、上・下への限界(度) */
+  headFollow: 0.75,
+  headUp: 48,
+  headDown: 38,
   /** 狙っていない時に、銃の向きが変わるなめらかさ(小さいほど素早い) */
   turnMs: 45,
   /** スカーフの向きが変わる幅(度。大きいと首から離れて見える)となびく遅れ、はためく周期と角度(度) */
@@ -462,6 +517,7 @@ export const GAIT = {
 
 export interface EnemyDef {
   hp: number;
+  /** ほかのキャラと押し合う時の半径(px) */
   radius: number;
   patrolSpeed: number;
   combatSpeed: number;
@@ -753,6 +809,14 @@ export const FEEL = {
   gunKickDecay: 22,
   /** 壁に近い時、銃口が壁に入らないよう銃を引く長さの上限(px) */
   gunPullMax: 16,
+  /** 引いても壁に入る時に、銃をそらす角度の上限(度)と、そらす動きの速さ(1秒で e^-x) */
+  gunTurnMax: 100,
+  /** 反対側へそらす方がこの角度(度)より楽な時だけ、反対側へそらす */
+  gunTurnBias: 30,
+  /** 銃の届く範囲に壁があるかを調べる距離(px)と、壁との間に残す隙間(px) */
+  gunCheck: 90,
+  gunGap: 3,
+  gunTurnSpeed: 18,
 
   muzzleFlashMs: 45,
   hitFlashMs: 55,

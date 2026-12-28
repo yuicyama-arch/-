@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ENEMIES, ENEMY_AI, FEEL, type EnemyDef, type EnemyKind } from '../config/balance';
 import type { BulletTarget } from '../logic/Bullets';
 import { createBrain, type EnemyBrain, type EnemyIntent, type PlayerView, type SquadLink } from '../logic/EnemyBrain';
+import type { HitShape } from '../logic/HitShapes';
 import type { Threat } from '../logic/Levels';
 import type { NavGrid } from '../logic/NavGrid';
 import type { MapData } from '../world/MapData';
@@ -16,7 +17,6 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
 
   readonly team = 'enemy';
   readonly def: EnemyDef;
-  readonly hitRadius: number;
   readonly brain: EnemyBrain;
   readonly rig: Rig;
   hp: number;
@@ -44,7 +44,6 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     super(scene, x, y, TEX.shadow);
     this.def = ENEMIES[kind];
     this.hp = this.def.hp;
-    this.hitRadius = this.def.radius;
     layer.add(this);
     scene.physics.add.existing(this);
     const r = this.def.radius;
@@ -52,6 +51,14 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     this.rig = new Rig(layer, this, kind);
     this.brain = createBrain(kind, { x, y }, map, nav, Math.random, threat, squad);
     this.shownFacing = this.brain.facing;
+  }
+
+  get hitShapes(): readonly HitShape[] {
+    return this.rig.hitShapes;
+  }
+
+  get hitReach(): number {
+    return this.rig.hitReach;
   }
 
   get alive(): boolean {
@@ -65,7 +72,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     // 撃たれて押された分は、脚の動きに含めない
     this.rig.walk(intent.vx, intent.vy, dtMs);
     this.strike = intent.action === 'swing' || intent.action === 'melee' ? 1 : this.strike * Math.exp((-FEEL.clubDecay * dtMs) / 1000);
-    // 殴る前に膨らんで予告する(弾の当たり判定は変わらない)
+    // 殴る前に膨らんで予告する(弾の当たり判定も、見た目に合わせて膨らむ)
     this.setScale(1 + this.brain.windup * FEEL.windupSwell);
 
     const decay = Math.exp((-ENEMY_AI.hitPushDecay * dtMs) / 1000);
@@ -79,9 +86,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
   }
 
   /** 物理の移動が反映された後に呼び、体の絵を追従させる */
-  syncRig(): void {
+  syncRig(dtMs: number): void {
     const swing = this.kind === 'rusher' ? this.strike * FEEL.clubStrike - this.brain.windup * FEEL.clubRaise : 0;
-    this.rig.pose(this.shownFacing, { swing: Phaser.Math.DegToRad(swing) });
+    const back = this.rig.avoidWalls(this.shownFacing, dtMs, (a) => this.map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
+    this.rig.pose(this.shownFacing, { back, swing: Phaser.Math.DegToRad(swing) });
     // 重なった時は、画面の下にいる方を手前に見せる
     this.rig.setDepth(8 + this.y / 1e4);
   }

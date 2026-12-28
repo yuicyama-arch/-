@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { GAIT, RIGS, type RigKind } from '../config/balance';
+import { FEEL, GAIT, HIT, RIGS, type RigKind } from '../config/balance';
+import type { HitShape, HitZone } from '../logic/HitShapes';
 import { rigTex, TEX } from '../world/Textures';
 
 interface Point {
@@ -22,6 +23,9 @@ interface Leg {
   readonly shin: Part;
 }
 
+/** 部位を [始点 x, y, 終点 x, y, 太さ] で表したもの */
+type Bone = readonly [number, number, number, number, number];
+
 /** 奥の脚は暗くして、手前の脚と見分けられるようにする */
 const FAR_TINT = 0x969696;
 
@@ -32,20 +36,29 @@ const { Linear: lerp, DegToRad } = Phaser.Math;
  * - 腕と銃は肩で回す。銃口は必ず、体の中心から狙った方向へ伸ばした線の上に来る
  *   (弾は中心から飛ぶので、ずれると弾道と銃口が食い違って見える)。体が揺れても腕は揺らさない
  * - 脚は、足の置き場所を先に決めて、膝の曲がりを逆算する
- * 当たり判定を持つスプライト(host)には足元の影だけを描き、部品はその位置・大きさ・濃さに合わせる。
+ * - 頭は首で回し、狙う高さへ顔を向ける
+ * - 弾の当たり判定(hitShapes)も、絵を置くのと同じ計算で動かす
+ * 物理の体を持つスプライト(host)には足元の影だけを描き、部品はその位置・大きさ・濃さに合わせる。
  */
 export class Rig {
   /** 影を除くすべての絵。奥から手前の順 */
   readonly parts: Part[];
+  /** 弾が当たる部位。pose のたびに、絵と同じ場所へ動く */
+  readonly hitShapes: HitShape[] = [];
+  /** 体の中心から、いちばん遠い部位の端までの距離 */
+  hitReach = 0;
 
   private readonly spec: (typeof RIGS)[RigKind];
   private readonly far: Leg;
   private readonly near: Leg;
   private readonly torso: Part;
+  private readonly head: Part;
   private readonly arm: Part;
   private readonly gun?: Part;
   private readonly scarf?: Part;
   private readonly muzzle: Point;
+  /** 狙いの線から外れた所にある武器の先(棍棒) */
+  private readonly tip?: Point;
 
   /** 右向きなら 1、左向きなら -1 */
   private side: 1 | -1 = 1;
@@ -58,6 +71,10 @@ export class Rig {
   private lean = 0;
   private scarfAngle = 0;
   private timeMs = Math.random() * 1000;
+  /** 壁に入らないよう、腕と銃をそらしている角度 */
+  private dodge = 0;
+  /** hitShapes のうち、次に位置を決めるもの */
+  private nextShape = 0;
 
   constructor(
     layer: Phaser.GameObjects.Layer,
@@ -68,6 +85,7 @@ export class Rig {
   ) {
     this.spec = RIGS[kind];
     this.muzzle = gun ? { x: gun.length, y: this.spec.muzzle.y } : this.spec.muzzle;
+    if (kind === 'rusher') this.tip = RIGS.rusher.tip;
     const tex = rigTex(kind);
     const add = (key: string): Part => host.scene.add.image(host.x, host.y, key);
     const leg = (): Leg => ({ boot: add(tex.boot), thigh: add(tex.thigh), shin: add(tex.shin) });
@@ -75,11 +93,12 @@ export class Rig {
     this.near = leg();
     if (kind === 'player') this.scarf = add(TEX.playerScarf);
     this.torso = add(tex.torso);
+    this.head = add(tex.head);
     if (gun) this.gun = add(gun.texture).setOrigin(1, 0.5);
     this.arm = add(tex.arm);
 
     const { far, near } = this;
-    const order = [far.boot, far.thigh, far.shin, near.boot, near.thigh, near.shin, this.scarf, this.torso, this.gun, this.arm];
+    const order = [far.boot, far.thigh, far.shin, near.boot, near.thigh, near.shin, this.scarf, this.torso, this.head, this.gun, this.arm];
     this.parts = order.filter((p) => p !== undefined);
     layer.add(this.parts);
     this.clearTint();
@@ -130,12 +149,40 @@ export class Rig {
 
   /** host の今の位置・大きさ・濃さに、すべての部品を合わせる */
   pose(facing: number, { back = 0, swing = 0 }: Pose = {}): void {
+    this.nextShape = 0;
+    this.hitReach = 0;
     const cos = Math.cos(facing);
     // 真上や真下を狙っている時に、左右へばたつかせない
     if (cos * this.side < -0.1) this.side = this.side === 1 ? -1 : 1;
-    this.poseBody();
-    this.poseArm(facing, back, swing);
+    this.poseBody(facing);
+    this.poseArm(facing + this.dodge, back, swing);
     for (const p of this.parts) p.setAlpha(this.host.alpha);
+  }
+
+  /**
+   * 腕と銃が壁に入らないようにする。少しなら後ろへ引き、足りなければ壁に沿う向きへそらす。
+   * room は、体の中心からその向きへ、壁までの距離。返り値は後ろへ引く長さ
+   */
+  avoidWalls(facing: number, dtMs: number, room: (angle: number) => number): number {
+    const { tip } = this;
+    const need = tip ? Math.hypot(tip.x, tip.y) : this.reach(facing);
+    // 武器の先がある向き
+    const at = facing + (tip ? Math.atan2(tip.y, tip.x) * this.side : 0);
+    const fits = (deg: number) => room(at + DegToRad(deg)) >= need - FEEL.gunPullMax;
+    let target = 0;
+    if (!fits(0)) {
+      // 体の前側へそらす。真横を向いている時は下げる。すでにそらしていれば同じ側を保ち、左右へ迷って震えるのを防ぐ
+      const front = Math.sin(facing) > 0.5 ? -this.side : this.side;
+      const first = this.dodge === 0 ? front : Math.sign(this.dodge);
+      for (let deg = 5; deg <= FEEL.gunTurnMax && target === 0; deg += 5) {
+        const other = deg - FEEL.gunTurnBias;
+        if (fits(first * deg)) target = first * DegToRad(deg);
+        else if (other > 0 && fits(-first * other)) target = -first * DegToRad(other);
+      }
+    }
+    this.dodge = lerp(this.dodge, target, 1 - Math.exp((-FEEL.gunTurnSpeed * dtMs) / 1000));
+    if (target === 0 && Math.abs(this.dodge) < 0.01) this.dodge = 0;
+    return Phaser.Math.Clamp(need - room(at + this.dodge), 0, FEEL.gunPullMax);
   }
 
   /** 部品の並びを崩さずに、全体を1枚の絵のように転がす動きを作る。返り値へ、動いた距離・角度・大きさ・濃さを渡す */
@@ -154,7 +201,7 @@ export class Rig {
     };
   }
 
-  private poseBody(): void {
+  private poseBody(facing: number): void {
     const { host, side, spec, moving, lean, timeMs } = this;
     const { scale } = host;
     // 片足で踏んでいる間に沈み、両足が浮く間に上がる。止まっている間は息をする
@@ -169,7 +216,30 @@ export class Rig {
     const s = Math.sin(tilt);
     const attach = (o: Point): Point => ({ x: o.x * c - o.y * s, y: o.x * s + o.y * c + lift });
 
+    // 右向きの座標で、at を基点に angle だけ回した部位を、当たり判定に置く
+    const hit = (zone: HitZone, at: Point, angle: number, [x0, y0, x1, y1, r]: Bone) => {
+      const hc = Math.cos(angle);
+      const hs = Math.sin(angle);
+      this.placeShape(
+        zone,
+        host.x + (at.x + x0 * hc - y0 * hs) * side * scale,
+        host.y + (at.y + x0 * hs + y0 * hc) * scale,
+        host.x + (at.x + x1 * hc - y1 * hs) * side * scale,
+        host.y + (at.y + x1 * hs + y1 * hc) * scale,
+        r,
+      );
+    };
+
     put(this.torso, 0, lift, tilt);
+    for (const b of spec.hit.torso) hit('body', { x: 0, y: lift }, tilt, b);
+
+    // 狙いが上なら顔も上へ、下なら下へ
+    const pitch = Math.atan2(Math.sin(facing), Math.max(0, Math.cos(facing) * side)) * GAIT.headFollow;
+    const nod = tilt + Phaser.Math.Clamp(pitch, -DegToRad(GAIT.headUp), DegToRad(GAIT.headDown));
+    const neck = attach(spec.neck);
+    put(this.head, neck.x, neck.y, nod);
+    for (const { x, y, r } of spec.hit.head) hit('body', neck, nod, [x, y, x, y, r]);
+
     if (this.scarf) {
       const at = attach(RIGS.player.scarf);
       const flutter = Math.sin((timeMs / GAIT.flutterMs) * Math.PI * 2) * DegToRad(lerp(GAIT.flutterIdle, GAIT.flutterRun, moving));
@@ -188,7 +258,11 @@ export class Rig {
       const ky = hip.y + Math.cos(knee.thigh) * spec.thigh;
       put(leg.thigh, hip.x, hip.y, -knee.thigh);
       put(leg.shin, kx, ky, -knee.shin);
-      put(leg.boot, kx + Math.sin(knee.shin) * spec.shin, ky + Math.cos(knee.shin) * spec.shin, foot.angle * moving);
+      const ankle = { x: kx + Math.sin(knee.shin) * spec.shin, y: ky + Math.cos(knee.shin) * spec.shin };
+      put(leg.boot, ankle.x, ankle.y, foot.angle * moving);
+      hit('limb', hip, 0, [0, 0, kx - hip.x, ky - hip.y, HIT.thighRadius]);
+      hit('limb', ankle, 0, [kx - ankle.x, ky - ankle.y, 0, 0, HIT.shinRadius]);
+      hit('limb', ankle, foot.angle * moving, [-HIT.heel, HIT.sole, HIT.toe, HIT.sole, HIT.bootRadius]);
     };
     step(this.near, this.phase, GAIT.restFront);
     step(this.far, (this.phase + 0.5) % 1, GAIT.restBack);
@@ -210,6 +284,14 @@ export class Rig {
     return { x: lerp(-reach, reach, smooth), lift, angle: DegToRad(lerp(GAIT.heelUp, -GAIT.toeUp, smooth)) * this.stride * (1 - Math.max(0, t - 0.8) * 5) };
   }
 
+  private placeShape(zone: HitZone, x0: number, y0: number, x1: number, y1: number, radius: number): void {
+    const r = radius * this.host.scale;
+    const s = (this.hitShapes[this.nextShape++] ??= { zone, r, x0, y0, x1, y1 });
+    Object.assign(s, { zone, r, x0, y0, x1, y1 });
+    const { x, y } = this.host;
+    this.hitReach = Math.max(this.hitReach, Math.hypot(x0 - x, y0 - y) + r, Math.hypot(x1 - x, y1 - y) + r);
+  }
+
   private poseArm(facing: number, back: number, swing: number): void {
     const { host, side, spec, muzzle } = this;
     const { scale } = host;
@@ -219,6 +301,11 @@ export class Rig {
     const x = host.x + spec.shoulder.x * side * scale - Math.cos(facing) * back;
     const y = host.y + spec.shoulder.y * scale - Math.sin(facing) * back;
     this.arm.setPosition(x, y).setRotation(angle).setFlipY(left).setScale(scale);
+    const c = Math.cos(angle) * scale;
+    const s = Math.sin(angle) * scale;
+    for (const [x0, y0, x1, y1, r] of spec.hit.arm) {
+      this.placeShape('limb', x + x0 * c - y0 * side * s, y + x0 * s + y0 * side * c, x + x1 * c - y1 * side * s, y + x1 * s + y1 * side * c, r);
+    }
     if (!this.gun) return;
     const my = muzzle.y * side;
     this.gun

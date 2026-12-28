@@ -2,19 +2,20 @@ import Phaser from 'phaser';
 import { FEEL, PLAYER, STEALTH, type WeaponDef } from '../config/balance';
 import type { ControlState } from '../input/TouchControls';
 import type { BulletTarget } from '../logic/Bullets';
+import type { HitShape } from '../logic/HitShapes';
 import { Weapon } from '../logic/Weapon';
+import type { MapData } from '../world/MapData';
 import { GUN_TEX, TEX } from '../world/Textures';
 import { Rig, turnToward } from './Rig';
 
 /**
  * プレイヤー。移動・向き・体力・茂みステルスを扱う。
- * 物理は Arcade の円ボディ(壁の角を滑らかに抜けるため)。
+ * 物理は Arcade の円ボディ。壁に対する体の形は MapData.pushOutOfWalls、弾に対する形は Rig が持つ。
  */
 export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget {
   declare body: Phaser.Physics.Arcade.Body;
 
   readonly team = 'player';
-  readonly hitRadius = PLAYER.radius;
   readonly weapon: Weapon;
 
   /** 向き(ラジアン)。照準中は照準方向、それ以外は移動方向 */
@@ -44,6 +45,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     this.body.setCollideWorldBounds(true);
     this.rig = new Rig(layer, this, 'player', { texture: GUN_TEX[weapon.id], length: weapon.barrel });
     this.rig.setDepth(10);
+  }
+
+  get hitShapes(): readonly HitShape[] {
+    return this.rig.hitShapes;
+  }
+
+  get hitReach(): number {
+    return this.rig.hitReach;
   }
 
   get alive(): boolean {
@@ -98,9 +107,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     for (const p of [this, ...this.rig.parts]) p.setVisible(false);
   }
 
-  /** 物理の移動が反映された後に呼び、体の絵を追従させる。room は、壁に入らずに銃を伸ばせる長さ */
-  syncRig(room: number): void {
-    const pull = Phaser.Math.Clamp(this.rig.reach(this.shownFacing) - room, 0, FEEL.gunPullMax);
+  /** 物理の移動が反映された後に呼び、体の絵と当たり判定を追従させる */
+  syncRig(map: MapData, dtMs: number): void {
+    const pull = this.rig.avoidWalls(this.shownFacing, dtMs, (a) => map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
     this.rig.pose(this.shownFacing, { back: this.kick + pull });
   }
 

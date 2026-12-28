@@ -1,3 +1,4 @@
+import { WALL_BODY } from '../config/balance';
 import type { MapData } from '../world/MapData';
 
 export interface Point {
@@ -16,6 +17,9 @@ const DIRS = [
   [-1, 1],
   [-1, -1],
 ] as const;
+
+/** 1マス幅の通路の真ん中を通る時の、体の中心の高さ。足元の分だけ、マスの中心より上になる */
+const LANE_Y = (WALL_BODY.up - WALL_BODY.down) / 2;
 
 /**
  * 敵の移動用の経路探索(タイル単位の幅優先探索)。
@@ -41,7 +45,11 @@ export class NavGrid {
 
     const start = sy * w + sx;
     const goal = gy * w + gx;
-    if (start === goal) return [{ x: to.x, y: to.y }];
+    if (start === goal) {
+      const p = { x: to.x, y: to.y };
+      this.map.pushOutOfWalls(p);
+      return [p];
+    }
 
     this.cameFrom.fill(-1);
     this.cameFrom[start] = start;
@@ -67,7 +75,9 @@ export class NavGrid {
     const path: Point[] = [];
     for (let cur = goal; cur !== start; cur = this.cameFrom[cur]) {
       const tx = cur % w;
-      path.push(this.map.tileCenter({ tx, ty: (cur - tx) / w }));
+      const p = this.map.tileCenter({ tx, ty: (cur - tx) / w });
+      p.y += LANE_Y;
+      path.push(p);
     }
     return path.reverse();
   }
