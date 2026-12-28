@@ -317,6 +317,8 @@ const playable = new Map<SfxName, string[]>();
 export function loadSfx(scene: Phaser.Scene): void {
   // 回線が詰まっても、音のせいでゲームが始まらないことがないようにする
   scene.load.maxRetries = 0;
+  // 分けて読むと、止まった時の待ち時間がその回数だけ延びる
+  scene.load.maxParallelDownloads = FILES.length;
   const xhr = { responseType: 'arraybuffer', timeout: SOUND.loadTimeoutMs } as const;
   for (const { key, url } of FILES) scene.load.binary(key, url, undefined, xhr);
 }
