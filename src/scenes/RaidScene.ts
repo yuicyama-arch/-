@@ -21,7 +21,7 @@ import { Player } from '../entities/Player';
 import { CombatFx } from '../fx/CombatFx';
 import { TouchControls, type ControlState } from '../input/TouchControls';
 import { BulletSystem, type Bullet } from '../logic/Bullets';
-import type { PlayerView } from '../logic/EnemyBrain';
+import { SquadLink, type PlayerView } from '../logic/EnemyBrain';
 import { levelPlan, type LevelPlan } from '../logic/Levels';
 import { rollLoot, type LootDrop } from '../logic/Loot';
 import { NavGrid } from '../logic/NavGrid';
@@ -42,8 +42,6 @@ import type { ResultData } from './ResultScene';
 const MAX_STEP_MS = 50;
 /** 退出ボタンを1回押してから、確定の2回目を待つ時間 */
 const EXIT_CONFIRM_MS = 2000;
-/** 増援は配置済みの小隊と混ざらない番号を使う */
-const WAVE_SQUAD = -1;
 /** 前回の開始位置を覚えておくキー */
 const LAST_SPAWN = 'lastSpawn';
 
@@ -80,7 +78,7 @@ export class RaidScene extends Phaser.Scene {
   private bullets!: BulletSystem<Player | Enemy>;
   /** 弾が当たる相手(自機+生きている敵) */
   private targets: (Player | Enemy)[] = [];
-  private readonly playerView: PlayerView = { x: 0, y: 0, hidden: false };
+  private readonly playerView: PlayerView = { x: 0, y: 0, hidden: false, vx: 0, vy: 0 };
   private controls!: TouchControls;
   private fx!: CombatFx;
   private hud!: Hud;
@@ -220,9 +218,10 @@ export class RaidScene extends Phaser.Scene {
 
   private spawnEnemies(squads: RaidSetup['squads']): void {
     this.enemies = [];
-    squads.forEach(({ at, members }, index) => {
+    squads.forEach(({ at, members }) => {
+      const squad = new SquadLink();
       this.openTilesNear(at.tx, at.ty, members.length).forEach((p, i) => {
-        this.enemies.push(new Enemy(this, this.worldLayer, members[i], p.x, p.y, index, this.map, this.nav, this.plan.threat));
+        this.enemies.push(new Enemy(this, this.worldLayer, members[i], p.x, p.y, squad, this.map, this.nav, this.plan.threat));
       });
     });
   }
@@ -459,8 +458,9 @@ export class RaidScene extends Phaser.Scene {
   private callWave(): void {
     this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
     playSfx(this, 'alarm', { detune: 200 });
+    const squad = new SquadLink();
     this.waveSpots().forEach((p, i) => {
-      const g = new Enemy(this, this.worldLayer, this.plan.wave[i], p.x, p.y, WAVE_SQUAD, this.map, this.nav, this.plan.threat);
+      const g = new Enemy(this, this.worldLayer, this.plan.wave[i], p.x, p.y, squad, this.map, this.nav, this.plan.threat);
       this.enemies.push(g);
       this.targets.push(g);
       this.enemyGroup.add(g);
@@ -609,6 +609,8 @@ export class RaidScene extends Phaser.Scene {
     const view = this.playerView;
     view.x = this.player.x;
     view.y = this.player.y;
+    view.vx = this.player.body.velocity.x;
+    view.vy = this.player.body.velocity.y;
     view.hidden = !this.player.alive || this.raid.outcome !== null || this.player.concealed;
 
     for (const e of this.enemies) {
@@ -629,7 +631,7 @@ export class RaidScene extends Phaser.Scene {
           this.fx.slash(e.x, e.y, intent.angle);
           this.playAt('melee', e.x, e.y);
           if (intent.action === 'melee') {
-            this.hurtPlayer(RUSHER.damage * this.plan.threat.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
+            this.hurtPlayer(RUSHER.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
           }
           break;
       }
@@ -647,7 +649,7 @@ export class RaidScene extends Phaser.Scene {
       dy: Math.sin(angle),
       speed: gun.bulletSpeed,
       radius: BULLET.enemyRadius,
-      damage: gun.damage * this.plan.threat.damage,
+      damage: gun.damage,
       range: gun.range,
       pierces: false,
       volley: 0,

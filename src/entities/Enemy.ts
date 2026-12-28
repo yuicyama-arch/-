@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { ENEMIES, ENEMY_AI, FEEL, type EnemyDef, type EnemyKind } from '../config/balance';
 import type { BulletTarget } from '../logic/Bullets';
-import { createBrain, type EnemyBrain, type EnemyIntent, type PlayerView } from '../logic/EnemyBrain';
+import { createBrain, type EnemyBrain, type EnemyIntent, type PlayerView, type SquadLink } from '../logic/EnemyBrain';
 import type { Threat } from '../logic/Levels';
 import type { NavGrid } from '../logic/NavGrid';
 import type { MapData } from '../world/MapData';
@@ -29,8 +29,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     readonly kind: EnemyKind,
     x: number,
     y: number,
-    /** 所属する小隊の番号。発見を伝え合う単位 */
-    readonly squad: number,
+    /** 所属する小隊。発見を伝え合う単位 */
+    readonly squad: SquadLink,
     private readonly map: MapData,
     nav: NavGrid,
     threat: Threat,
@@ -44,7 +44,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     const r = this.def.radius;
     this.body.setCircle(r, this.width / 2 - r, this.height / 2 - r);
     this.setDepth(8);
-    this.brain = createBrain(kind, { x, y }, map, nav, Math.random, threat);
+    this.brain = createBrain(kind, { x, y }, map, nav, Math.random, threat, squad);
   }
 
   get alive(): boolean {
@@ -79,6 +79,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
 
   /** 撃たれた方向へ吹き飛んで消える */
   die(dx: number, dy: number): void {
+    this.squad.remove(this.brain);
     this.body.stop();
     this.body.enable = false;
     // 時間が止まっている間は白く光らせ、吹き飛び始めたら暗くする

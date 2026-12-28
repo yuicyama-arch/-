@@ -1,17 +1,18 @@
-import { LEVELS, type EnemyEntry, type EnemyKind, type SpotArea } from '../config/balance';
+import { LEVELS, type EnemyEntry, type EnemyKind, type EnemySkill, type SpotArea } from '../config/balance';
 
 export interface Squad {
   area: SpotArea;
   members: readonly EnemyKind[];
 }
 
-/** 敵の攻撃の激しさ。balance.ts の値に掛ける倍率 */
+/** 敵の手強さ */
 export interface Threat {
-  damage: number;
-  /** 発見してから交戦に入るまでの時間 */
+  /** 発見してから交戦に入るまでの時間(balance.ts の値に掛ける倍率) */
   reaction: number;
-  /** 攻撃と攻撃の間の時間 */
+  /** 攻撃と攻撃の間の時間(同じく倍率) */
   interval: number;
+  /** 覚えている動き */
+  skills: Readonly<Record<EnemySkill, boolean>>;
 }
 
 /** 1つのレベルの内容 */
@@ -26,13 +27,18 @@ export interface LevelPlan {
 
 export function levelPlan(level: number): LevelPlan {
   const present = (entries: readonly EnemyEntry[]) => entries.filter(([, from]) => level >= from).map(([kind]) => kind);
-  const t = (level - 1) / (LEVELS.max - 1);
+  const t = ((level - 1) / (LEVELS.max - 1)) ** LEVELS.curve;
   const scale = (atMax: number) => 1 + (atMax - 1) * t;
-  const { damage, reaction, interval } = LEVELS.atMax;
+  const { reaction, interval } = LEVELS.atMax;
+  const knows = (skill: EnemySkill) => level >= LEVELS.skills[skill];
   return {
     squads: LEVELS.squads.map(({ area, members }) => ({ area, members: present(members) })).filter((s) => s.members.length > 0),
     wave: present(LEVELS.wave),
-    threat: { damage: scale(damage), reaction: scale(reaction), interval: scale(interval) },
+    threat: {
+      reaction: scale(reaction),
+      interval: scale(interval),
+      skills: { lead: knows('lead'), flank: knows('flank'), cover: knows('cover'), weave: knows('weave'), relocate: knows('relocate') },
+    },
     scrap: 1 + LEVELS.scrap.perLevel * Math.max(0, level - LEVELS.scrap.baseUntil),
   };
 }
