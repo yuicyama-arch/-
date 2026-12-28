@@ -67,9 +67,16 @@ interface Hit {
   damage: number;
   x: number;
   y: number;
-  /** 散弾が1つでも胴か頭に当たっていれば body */
-  zone: HitZone;
+  /** 頭に当たった分のダメージ */
+  head: number;
+  /** 腕や脚にしか当たっていない */
+  limbOnly: boolean;
 }
+
+const ZONE_DAMAGE: Record<HitZone, number> = { head: HIT.headDamage, body: 1, limb: HIT.limbDamage };
+
+/** ヘッドショットとして見せるか。散弾は、ダメージの半分以上が頭の時だけ */
+const isHeadshot = (hit: Hit) => hit.head * 2 >= hit.damage;
 
 export class RaidScene extends Phaser.Scene {
   private map!: MapData;
@@ -564,6 +571,8 @@ export class RaidScene extends Phaser.Scene {
     const { def } = weapon;
     const barrel = this.muzzle(p.x, p.y, p.facing, p.rig.reach(p.facing));
     this.volley++;
+    // オートエイムは、狙わなくても頭に当たることがあるので、ヘッドショットにしない
+    const headshots = this.tapFire.target === null;
     for (let i = 0; i < def.pellets; i++) {
       const angle = p.facing + weapon.aimOffset(i, Math.random);
       this.bullets.spawn({
@@ -575,6 +584,7 @@ export class RaidScene extends Phaser.Scene {
         speed: def.bulletSpeed,
         radius: BULLET.playerRadius,
         damage: def.damage * power,
+        headshots,
         range: def.range,
         pierces: def.pierces,
         volley: this.volley,
@@ -647,6 +657,7 @@ export class RaidScene extends Phaser.Scene {
       speed: gun.bulletSpeed,
       radius: BULLET.enemyRadius,
       damage: gun.damage,
+      headshots: false,
       range: gun.range,
       pierces: false,
       volley: 0,
@@ -670,19 +681,17 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private onBulletHit(b: Bullet, target: Player | Enemy, x: number, y: number, zone: HitZone): void {
-    const damage = b.damage * (zone === 'limb' ? HIT.limbDamage : 1);
+    const damage = b.damage * ZONE_DAMAGE[zone];
     if (target instanceof Player) {
       this.hurtPlayer(damage * HIT.bulletToPlayer, x, y, b.dx, b.dy);
       return;
     }
     target.takeDamage(damage, b.dx, b.dy);
-    const hit = this.hits.get(target);
-    if (hit) {
-      hit.damage += damage;
-      if (zone === 'body') hit.zone = zone;
-    } else {
-      this.hits.set(target, { bullet: b, damage, x, y, zone });
-    }
+    let hit = this.hits.get(target);
+    if (!hit) this.hits.set(target, (hit = { bullet: b, damage: 0, x, y, head: 0, limbOnly: true }));
+    hit.damage += damage;
+    if (zone === 'head') hit.head += damage;
+    if (zone !== 'limb') hit.limbOnly = false;
   }
 
   /** 同じフレームに当たった弾をまとめて、敵1体につき1回だけ演出する(散弾で音や数字が重ならないように) */
@@ -692,20 +701,23 @@ export class RaidScene extends Phaser.Scene {
         this.killEnemy(e, hit);
         continue;
       }
-      const { bullet: b, x, y, damage, zone } = hit;
-      this.fx.enemyHit(e, b.volley, x, y, b.dx, b.dy, damage, zone === 'limb');
-      playSfx(this, 'hit');
+      const { bullet: b, x, y, damage } = hit;
+      const zone = hit.limbOnly ? 'limb' : isHeadshot(hit) ? 'head' : 'body';
+      this.fx.enemyHit(e, b.volley, x, y, b.dx, b.dy, damage, zone);
+      if (zone === 'head') playSfx(this, 'hit', { gain: SOUND.headGain, detune: SOUND.headDetune });
+      else playSfx(this, 'hit');
       this.alertSquad(e);
     }
     this.hits.clear();
   }
 
-  private killEnemy(e: Enemy, { bullet: b, x, y, damage }: Hit): void {
+  private killEnemy(e: Enemy, hit: Hit): void {
+    const { bullet: b, x, y, damage } = hit;
     this.raid.kills++;
     this.alertSquad(e);
     this.enemies = this.enemies.filter((o) => o !== e);
     this.targets = [this.player, ...this.enemies];
-    this.fx.enemyKilled(e, b.volley, x, y, b.dx, b.dy, damage);
+    this.fx.enemyKilled(e, b.volley, x, y, b.dx, b.dy, damage, isHeadshot(hit));
     this.hud.setCounter('kills', this.raid.kills);
     this.loot.scatter(e.x, e.y, rollLoot(e.kind, this.player.weapon.def.magazine, this.plan.scrap, Math.random));
     playSfx(this, 'kill');

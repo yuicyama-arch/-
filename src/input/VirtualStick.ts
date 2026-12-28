@@ -14,6 +14,8 @@ export interface StickOptions {
   size: number;
   /** 長押ししてから離しても、指を動かしていなければタップとして扱う */
   holdIsTap?: boolean;
+  /** 傾きを入力なしとみなす、中心の円(可動半径に対する比率)。円から出さずに離せばタップになる。省略すると、狭い既定の範囲 */
+  center?: number;
 }
 
 /**
@@ -48,7 +50,7 @@ export class VirtualStick {
   }
 
   private looksLikeTap(now: number): boolean {
-    return this.maxMove <= CONTROLS.tapMaxMove && (this.opts.holdIsTap === true || now - this.downTime <= CONTROLS.tapMaxMs);
+    return this.maxMove <= this.tapMove && (this.opts.holdIsTap === true || now - this.downTime <= CONTROLS.tapMaxMs);
   }
 
   private downTime = 0;
@@ -61,7 +63,23 @@ export class VirtualStick {
   /** 直前の update で、傾けたまま離された */
   releasedTilted = false;
 
-  constructor(private readonly opts: StickOptions) {}
+  private readonly deadzone: number;
+  private readonly tapMove: number;
+
+  constructor(private readonly opts: StickOptions) {
+    this.deadzone = opts.center ?? CONTROLS.deadzone;
+    this.tapMove = opts.center === undefined ? CONTROLS.tapMaxMove : this.centerRadius;
+  }
+
+  /** 中心の円の半径(px) */
+  get centerRadius(): number {
+    return CONTROLS.stickRadius * this.opts.size * this.deadzone;
+  }
+
+  /** 一度傾けてから、中心へ戻している(このまま離すと撃たない) */
+  get returned(): boolean {
+    return this.held && this.magnitude === 0 && this.maxMove > this.tapMove;
+  }
 
   /** base を省略すると、指を置いた場所が中心になる */
   claim(pointer: Phaser.Input.Pointer, now: number, base?: { x: number; y: number }): void {
@@ -127,13 +145,13 @@ export class VirtualStick {
     this.knobY = this.baseY + dy;
 
     const raw = dist / R;
-    if (raw < CONTROLS.deadzone) {
+    if (raw < this.deadzone) {
       this.dirX = this.dirY = 0;
       this.magnitude = 0;
     } else {
       this.dirX = dx / dist;
       this.dirY = dy / dist;
-      this.magnitude = Math.min(1, (raw - CONTROLS.deadzone) / (1 - CONTROLS.deadzone));
+      this.magnitude = Math.min(1, (raw - this.deadzone) / (1 - this.deadzone));
     }
   }
 

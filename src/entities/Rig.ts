@@ -238,7 +238,7 @@ export class Rig {
     const nod = tilt + Phaser.Math.Clamp(pitch, -DegToRad(GAIT.headUp), DegToRad(GAIT.headDown));
     const neck = attach(spec.neck);
     put(this.head, neck.x, neck.y, nod);
-    for (const { x, y, r } of spec.hit.head) hit('body', neck, nod, [x, y, x, y, r]);
+    for (const { x, y, r } of spec.hit.head) hit('head', neck, nod, [x, y, x, y, r]);
 
     if (this.scarf) {
       const at = attach(RIGS.player.scarf);

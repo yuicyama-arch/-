@@ -70,9 +70,14 @@ export class TouchControls {
   /** fireOnRelease: 指を置いている間は撃たず、離すと撃つ */
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly fireOnRelease: boolean,
+    readonly fireOnRelease: boolean,
   ) {
-    this.right = new VirtualStick({ followBase: CONTROLS.rightStickFollows, size: this.settings.layout.aim.size, holdIsTap: fireOnRelease });
+    this.right = new VirtualStick({
+      followBase: CONTROLS.rightStickFollows,
+      size: this.settings.layout.aim.size,
+      holdIsTap: fireOnRelease,
+      center: fireOnRelease ? CONTROLS.releaseCenter : undefined,
+    });
     // 同時タッチ: 左右スティック + 予備
     scene.input.addPointer(3);
 

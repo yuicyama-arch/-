@@ -43,6 +43,7 @@ export class Hud {
   private leftKnob: Phaser.GameObjects.Image;
   private rightBase: Phaser.GameObjects.Image;
   private rightKnob: Phaser.GameObjects.Image;
+  private readonly cancelRing: Phaser.GameObjects.Arc;
   private leftGuide: Phaser.GameObjects.Image;
   private rightGuide: Phaser.GameObjects.Image;
   private hpBar: Phaser.GameObjects.Graphics;
@@ -103,6 +104,8 @@ export class Hud {
     this.leftKnob = mk(TEX.knob, knobScale('move'), 1);
     this.rightBase = mk(TEX.base, baseScale('aim'), 1);
     this.rightKnob = mk(TEX.knob, knobScale('aim'), 1);
+    this.cancelRing = scene.add.circle(0, 0, this.controls.right.centerRadius).setDepth(4).setVisible(false);
+    layer.add(this.cancelRing);
 
     this.hpBar = scene.add.graphics();
     layer.add(this.hpBar);
@@ -241,6 +244,16 @@ export class Hud {
     }
   }
 
+  /** 離すと撃つ武器で、撃つのをやめられる範囲を輪で示す。今離すとやめる時は赤くする */
+  private drawCancelRing(): void {
+    const { right, fireOnRelease } = this.controls;
+    const ring = this.cancelRing.setVisible(fireOnRelease && right.held);
+    if (!ring.visible) return;
+    ring.setPosition(right.baseX, right.baseY);
+    if (right.returned) ring.setStrokeStyle(3, 0xff6a55, 1).setFillStyle(0xff6a55, 0.25);
+    else ring.setStrokeStyle(2, 0xffffff, 0.45).setFillStyle();
+  }
+
   /** 被弾した時に画面の縁を赤く光らせる */
   flashHurt(): void {
     this.scene.tweens.killTweensOf(this.vignette);
@@ -290,6 +303,7 @@ export class Hud {
   update(): void {
     this.drawStick(this.controls.left, this.leftBase, this.leftKnob, this.leftGuide);
     this.drawStick(this.controls.right, this.rightBase, this.rightKnob, this.rightGuide);
+    this.drawCancelRing();
     this.drawHp();
     this.drawAmmo();
     this.drawRaid();

@@ -20,6 +20,8 @@ export interface Bullet {
   pierces: boolean;
   /** 貫通済みの相手。同じ相手に二度当てないために持つ */
   pierced: BulletTarget[];
+  /** 頭に当たるとヘッドショットになる。false なら頭も胴と同じ扱い */
+  headshots: boolean;
   /** 同じ1発から出た弾に共通の番号。散弾のダメージ表示をまとめるのに使う */
   volley: number;
   /** 描画用: 銃口までの距離と、弾道の尾の長さ(px) */
@@ -104,18 +106,29 @@ export class BulletSystem<T extends BulletTarget> {
       if (near === null || near > distance) continue;
       let body = Infinity;
       let limb = Infinity;
+      // 弾の太さを足さずに、頭と胴のどちらへ先に届くか
+      let head = Infinity;
+      let torso = Infinity;
       for (const s of t.hitShapes) {
         const d = rayShape(b, s, b.radius);
         if (d === null) continue;
-        if (s.zone === 'body') body = Math.min(body, d);
-        else limb = Math.min(limb, d);
+        if (s.zone === 'limb') {
+          limb = Math.min(limb, d);
+          continue;
+        }
+        body = Math.min(body, d);
+        const core = rayShape(b, s, 0) ?? Infinity;
+        if (s.zone === 'head') head = Math.min(head, core);
+        else torso = Math.min(torso, core);
       }
       const d = Math.min(body, limb);
       if (d > distance) continue;
       distance = d;
       target = t;
       // 構えた腕の後ろに胴や頭があれば、腕で止まらず体に届いたとみなす
-      zone = body <= b.range - b.travelled ? 'body' : 'limb';
+      const reach = b.range - b.travelled;
+      if (body > reach) zone = 'limb';
+      else zone = b.headshots && head < torso && head <= reach ? 'head' : 'body';
     }
     return target && { target, distance, zone };
   }
