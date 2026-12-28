@@ -3,7 +3,7 @@ import { SOUND, type WeaponId } from '../config/balance';
 
 /**
  * 効果音は、音源ファイルがあればそれを使い、なければ起動時に波形を計算する。
- * ファイルは src/assets/sfx/ に「音の名前_番号.mp3」で置く(例: shotAr_0.mp3)。
+ * ファイルは src/assets/sfx/ に「音の名前_番号.wav」で置く(例: shotAr_0.wav)。
  * 番号違いを置くと、鳴らすたびに選び分ける。
  */
 export const SFX = {
@@ -292,8 +292,8 @@ const VOICES: Record<SfxName, VoiceSpec> = {
 
 /** 音源ファイルの、キャッシュのキーと URL */
 const FILES = Object.entries(
-  import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url', import: 'default' }),
-).map(([path, url]) => ({ key: path.replace(/^.*\/|\.mp3$/g, ''), url }));
+  import.meta.glob<string>('../assets/sfx/*.wav', { eager: true, query: '?url', import: 'default' }),
+).map(([path, url]) => ({ key: path.replace(/^.*\/|\.wav$/g, ''), url }));
 
 /** 音ごとの、再生できる波形のキー */
 const playable = new Map<SfxName, string[]>();
@@ -303,18 +303,27 @@ export function loadSfx(scene: Phaser.Scene): void {
   // 回線が詰まっても、音のせいでゲームが始まらないことがないようにする
   scene.load.maxRetries = 0;
   const xhr = { responseType: 'arraybuffer', timeout: SOUND.loadTimeoutMs } as const;
-  for (const { key, url } of FILES) scene.load.audio(key, url, undefined, xhr);
+  for (const { key, url } of FILES) scene.load.binary(key, url, undefined, xhr);
 }
 
-/** MP3 の先頭に入る無音を切り詰める。残すと、撃ってから音が出るまで遅れる */
-function trimStart(ctx: BaseAudioContext, buffer: AudioBuffer): AudioBuffer {
-  const data = buffer.getChannelData(0);
-  const onset = data.findIndex((v) => Math.abs(v) > 0.02);
-  if (onset <= 0) return buffer;
-  const trimmed = ctx.createBuffer(1, data.length - onset, buffer.sampleRate);
-  trimmed.getChannelData(0).set(data.subarray(onset));
-  return trimmed;
+/**
+ * tools/gensfx.py が作る WAV(16bit・モノラル・ヘッダ44バイト)を読む。
+ * 圧縮音声の変換はブラウザごとに失敗の仕方が違うので、頼らずに自分で読む
+ */
+function readWav(ctx: BaseAudioContext, bytes: ArrayBuffer): AudioBuffer | null {
+  const HEADER = 44;
+  if (bytes.byteLength <= HEADER) return null;
+  const view = new DataView(bytes);
+  // "data" の並びが決まった位置にあり、16bit モノラルであること
+  if (view.getUint32(36) !== 0x64617461 || view.getUint16(22, true) !== 1 || view.getUint16(34, true) !== 16) return null;
+  const buffer = ctx.createBuffer(1, (bytes.byteLength - HEADER) >> 1, view.getUint32(24, true));
+  const out = buffer.getChannelData(0);
+  for (let i = 0; i < out.length; i++) out[i] = view.getInt16(HEADER + i * 2, true) / 32768;
+  return buffer;
 }
+
+/** 使える音源ファイルの数。読み込みに失敗しても合成音で鳴るので、画面に出さないと気づけない */
+export const soundFiles = { ready: 0, total: FILES.length };
 
 /** 読み込んだファイルを整え、足りない音を合成して、すべての音を鳴らせるようにする */
 export function prepareSfx(scene: Phaser.Scene): void {
@@ -322,13 +331,23 @@ export function prepareSfx(scene: Phaser.Scene): void {
   if (!(scene.sound instanceof Phaser.Sound.WebAudioSoundManager)) return;
   const ctx = scene.sound.context;
   const rate = ctx.sampleRate;
-  const { audio } = scene.cache;
+  const { audio, binary } = scene.cache;
+
+  const recorded: string[] = [];
+  for (const { key } of FILES) {
+    const bytes: ArrayBuffer | undefined = binary.get(key);
+    const buffer = bytes && readWav(ctx, bytes);
+    binary.remove(key);
+    if (!buffer) continue;
+    audio.add(key, buffer);
+    recorded.push(key);
+  }
+  soundFiles.ready = recorded.length;
 
   for (const name of Object.keys(SFX) as SfxName[]) {
-    const recorded = FILES.map((f) => f.key).filter((key) => key.startsWith(`${name}_`) && audio.exists(key));
-    if (recorded.length > 0) {
-      for (const key of recorded) audio.add(key, trimStart(ctx, audio.get(key)));
-      playable.set(name, recorded);
+    const files = recorded.filter((key) => key.startsWith(`${name}_`));
+    if (files.length > 0) {
+      playable.set(name, files);
       continue;
     }
     const data = renderVoice(rate, VOICES[name]);

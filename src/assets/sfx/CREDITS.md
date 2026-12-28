@@ -1,6 +1,6 @@
 # 効果音の素材
 
-このフォルダの MP3 は、下の録音素材を `tools/gensfx.py` で加工したもの。
+このフォルダの WAV は、下の録音素材を `tools/gensfx.py` で加工したもの。
 素材はすべて CC0(商用利用・アプリでの配布・加工が自由、表記の義務なし)。
 
 | 使った素材 | 作者 | 使い道 | 入手先 |
@@ -20,4 +20,4 @@
   metal/                  (clink1_0.wav, clink2.wav, clink3.wav)
 ```
 
-`python3 tools/gensfx.py 素材のフォルダ` で、このフォルダの MP3 が書き直される。
+`python3 tools/gensfx.py 素材のフォルダ` で、このフォルダの WAV が書き直される。

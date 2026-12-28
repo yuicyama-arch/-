@@ -1,4 +1,4 @@
-"""銃声とキル音の音源ファイル(src/assets/sfx/*.mp3)を、録音素材から作る。
+"""銃声とキル音の音源ファイル(src/assets/sfx/*.wav)を、録音素材から作る。
 
 使い方: python3 tools/gensfx.py <素材のフォルダ>   (numpy と ffmpeg が必要)
 素材の入手先と、フォルダの置き方は src/assets/sfx/CREDITS.md を参照。
@@ -99,7 +99,9 @@ def save(name, data, fade=0.12):
     data = data * min(1, 0.95 / peak)
     n = int(fade * RATE)
     data[-n:] *= np.linspace(1, 0, n) ** 2
-    cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-map_metadata', '-1', '-b:a', '128k', str(OUT / f'{name}.mp3')]
+    # ゲーム側で直接読めるよう、余計な情報のない 16bit の WAV にする
+    cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-map_metadata', '-1', '-fflags', '+bitexact',
+           '-ar', '32000', '-c:a', 'pcm_s16le', str(OUT / f'{name}.wav')]
     subprocess.run(cmd, input=data.astype(np.float32).tobytes(), check=True)
 
 
@@ -127,10 +129,10 @@ def guns():
     lib = 'Prepared SFX Library'
     ar, ar_far = f'{lib}/AR-15/D_32P.wav', f'{lib}/AR-15/D_24P.wav'
     shot('shotAr', 0.5, [(ar, 0.70, 1), (ar, 5.65, 1), (ar, 0.70, 1), (ar, 5.65, 1)], [(ar_far, 0.55, 0), (ar_far, 3.91, 0), (ar_far, 3.91, 1), (ar_far, 0.55, 1)],
-         thick=0.5, hold=22, tail=(0.42, 14), low=(330, 90, 40, 34, 0.45), bright=3.2, loud=-9)
+         thick=0.8, hold=13, tail=(0.85, 11), low=(420, 110, 26, 20, 0.95), bright=1.5, loud=-6.5)
     smg, smg_far = f'{lib}/PPSh/P_30P.wav', f'{lib}/Carl Gustav M45/G_20P.wav'
     shot('shotSmg', 0.3, [(smg, t, 0) for t in (0.97, 4.39, 8.24, 11.42)], [(smg_far, 0.34, 0), (smg_far, 2.25, 0)],
-         thick=0.45, hold=36, tail=(0.3, 22), low=(430, 130, 55, 50, 0.35), bright=2.6, loud=-9.5)
+         thick=0.75, hold=22, tail=(0.7, 19), low=(560, 170, 40, 34, 0.8), bright=1.3, loud=-7)
     sg, sg_far = f'{lib}/Nova/O_21P.wav', f'{lib}/Nova/O_17P.wav'
     shot('shotSg', 0.9, [(sg, 0.43, 1), (sg, 3.46, 1), (sg, 0.43, 1), (sg, 3.46, 1)], [(sg_far, 0.69, 0), (sg_far, 3.71, 0), (sg_far, 3.71, 1), (sg_far, 0.69, 1)],
          thick=0.65, hold=11, tail=(0.55, 7.5), low=(260, 60, 26, 19, 0.7), bright=2.6, loud=-7)
