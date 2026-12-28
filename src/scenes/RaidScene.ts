@@ -564,7 +564,7 @@ export class RaidScene extends Phaser.Scene {
     if (r.reloadFinished) playSfx(this, 'reloadEnd');
   }
 
-  /** power は威力の倍率。ため切らずに撃つと 1 未満になる */
+  /** power は威力の倍率。ためる武器では、ための割合と、動いているかで変わる */
   private playerShoot(power: number): void {
     const p = this.player;
     const { weapon } = p;
