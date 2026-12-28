@@ -98,8 +98,9 @@ export class Weapon {
     this.triggerHeld = trigger;
     r.dryFire = pressed && this.ammo === 0 && this.reserve === 0;
 
-    // 1発ずつ込める武器は、引き金を引き直せば途中で切り上げて撃てる
-    if (this.def.reloadPerShell && pressed && this.ammo > 0) this.reloadLeftMs = 0;
+    // 弾が残っていれば、引き金を引き直した時にリロードをやめて撃てる。
+    // 押し続けている間はやめない(撃ちながらリロードボタンを押した時に、込められなくなるため)
+    if (pressed && this.ammo > 0) this.reloadLeftMs = 0;
     if (this.reloading) this.stepReload(dtMs, r);
 
     this.cooldownMs -= dtMs;
