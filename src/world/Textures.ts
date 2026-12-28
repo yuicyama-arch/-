@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ENEMIES, PLAYER, RIGS, WEAPONS, WORLD, type WeaponId } from '../config/balance';
+import { ENEMIES, GAIT, PLAYER, RIGS, WEAPONS, WORLD, type RigKind, type WeaponId } from '../config/balance';
 import { bakeTexture, bakeTiles } from './bake';
 
 /**
@@ -8,14 +8,8 @@ import { bakeTexture, bakeTiles } from './bake';
  */
 export const TEX = {
   tiles: 'tiles',
-  player: 'player',
-  grunt: 'grunt',
-  rusher: 'rusher',
-  marksman: 'marksman',
-  playerArm: 'player_arm',
-  gruntArm: 'grunt_arm',
-  rusherArm: 'rusher_arm',
-  marksmanArm: 'marksman_arm',
+  shadow: 'shadow',
+  playerScarf: 'player_scarf',
   slash: 'fx_slash',
   muzzle: 'fx_muzzle',
   spark: 'fx_spark',
@@ -48,6 +42,15 @@ export const GUN_TEX: Record<WeaponId, string> = {
   sg_bulldog: 'gun_sg',
   dmr_heron: 'gun_dmr',
 };
+
+/** キャラの体の部品のキー名 */
+export const rigTex = (kind: RigKind) => ({
+  torso: kind,
+  arm: `${kind}_arm`,
+  thigh: `${kind}_thigh`,
+  shin: `${kind}_shin`,
+  boot: `${kind}_boot`,
+});
 
 /** タイルセット内のインデックス */
 export const TILE_INDEX = {
@@ -95,29 +98,43 @@ export function generateTextures(scene: Phaser.Scene): void {
   bakeTiles(g, TEX.tiles, 4, ts);
   g.clear();
 
-  // --- キャラの体と腕。スキンの画像が読めなかった時の代わり ---
-  const body = (key: string, r: number, fill: number, dark: number) => {
+  // --- 足元の影。画像の中心が、キャラの当たり判定の中心 ---
+  for (let i = 1; i <= 8; i++) g.fillStyle(0x000000, 0.09).fillEllipse(38, 42 + RIGS.grunt.hip.y + GAIT.hipHeight + 3.5, 44 - i * 4, 11 - i);
+  bakeTexture(g, TEX.shadow, 80, 90);
+  g.clear();
+
+  // --- キャラの体の部品。スキンの画像が読めなかった時の代わり ---
+  const character = (kind: RigKind, r: number, fill: number, dark: number, weapon: { length: number; thick: number; y: number; color: number }) => {
+    const { thigh, shin } = RIGS[kind];
+    const tex = rigTex(kind);
     const c = r + 4;
-    g.fillStyle(0x0f1216, 0.6).fillCircle(c + 1, c + 2, r + 1);
+    g.fillStyle(0x0f1216).fillCircle(c, c, r + 1.5);
     g.fillStyle(fill).fillCircle(c, c, r);
     g.fillStyle(dark).fillCircle(c, c, r * 0.55);
-    bakeTexture(g, key, c * 2, c * 2);
+    bakeTexture(g, tex.torso, c * 2, c * 2);
+    g.clear();
+    // 画像の中心が関節。腕は右へ、脚は下へ伸ばす
+    g.fillStyle(weapon.color).fillRect(weapon.length, 20 + weapon.y - weapon.thick / 2, weapon.length, weapon.thick);
+    bakeTexture(g, tex.arm, weapon.length * 2, 40);
+    g.clear();
+    for (const [key, length] of [[tex.thigh, thigh], [tex.shin, shin]] as const) {
+      g.fillStyle(0x0f1216).fillRoundedRect(10, 16, 8, length + 7, 4);
+      g.fillStyle(dark).fillRoundedRect(11, 17, 6, length + 5, 3);
+      bakeTexture(g, key, 28, 40);
+      g.clear();
+    }
+    g.fillStyle(0x0f1216).fillRoundedRect(10, 9, 14, 6, 2);
+    bakeTexture(g, tex.boot, 28, 20);
     g.clear();
   };
-  // 画像の中心が肩。右へ length だけ伸ばす
-  const arm = (key: string, length: number, thick: number, y: number, fill: number) => {
-    g.fillStyle(fill).fillRect(length, 20 + y - thick / 2, length, thick);
-    bakeTexture(g, key, length * 2, 40);
-    g.clear();
-  };
-  body(TEX.player, PLAYER.radius, 0xf2b532, 0xffe08a);
-  arm(TEX.playerArm, 20, 5, 0, 0xf2b532);
-  body(TEX.grunt, ENEMIES.grunt.radius, 0xd2503f, 0x7d2a22);
-  arm(TEX.gruntArm, RIGS.grunt.muzzle.x, 5, RIGS.grunt.muzzle.y, 0x14171c);
-  body(TEX.rusher, ENEMIES.rusher.radius, 0xe8842c, 0x8a4410);
-  arm(TEX.rusherArm, 34, 9, 0, 0xf4e3b8);
-  body(TEX.marksman, ENEMIES.marksman.radius, 0xa45be0, 0x4f2375);
-  arm(TEX.marksmanArm, RIGS.marksman.muzzle.x, 4, RIGS.marksman.muzzle.y, 0x14171c);
+  const steelGray = 0x14171c;
+  character('player', PLAYER.radius, 0xf2b532, 0xffe08a, { length: 20, thick: 5, y: 0, color: 0xf2b532 });
+  character('grunt', ENEMIES.grunt.radius, 0xd2503f, 0x7d2a22, { length: RIGS.grunt.muzzle.x, thick: 5, y: RIGS.grunt.muzzle.y, color: steelGray });
+  character('rusher', ENEMIES.rusher.radius, 0xe8842c, 0x8a4410, { length: 34, thick: 9, y: 0, color: 0xf4e3b8 });
+  character('marksman', ENEMIES.marksman.radius, 0xa45be0, 0x4f2375, { length: RIGS.marksman.muzzle.x, thick: 4, y: RIGS.marksman.muzzle.y, color: steelGray });
+  g.fillStyle(0xf2b532).fillRoundedRect(4, 22, 20, 4, 2);
+  bakeTexture(g, TEX.playerScarf, 48, 48);
+  g.clear();
 
   // --- キルの光(中心ほど明るい)と輪 ---
   const kc = KILL_FX_TEX_SIZE / 2;

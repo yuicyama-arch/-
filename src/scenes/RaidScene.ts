@@ -392,7 +392,8 @@ export class RaidScene extends Phaser.Scene {
       this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
       return this.aimAngle;
     }
-    if (!tapFire.active) return null;
+    // 照準線が残っている間は、銃もその向きに構えたままにする
+    if (!tapFire.active) return time <= this.aimLineHideAt ? this.aimAngle : null;
     const { target } = tapFire;
     this.aimAngle = target ? this.angleTo(target) + this.tapError : player.facing;
     this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
@@ -745,8 +746,8 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private drawOverlays(time: number): void {
-    const { x, y, facing, rig } = this.player;
-    this.player.syncRig(this.muzzle(x, y, facing, rig.reach(facing)));
+    const { x, y, shownFacing, rig } = this.player;
+    this.player.syncRig(this.muzzle(x, y, shownFacing, rig.reach(shownFacing)));
     for (const e of this.enemies) e.syncRig();
     this.drawAimLine(time);
     this.drawLasers(time);
