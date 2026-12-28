@@ -1,4 +1,4 @@
-import { WORLD, type SpotArea } from '../config/balance';
+import { FEEL, WALL_BODY, WORLD, type SpotArea } from '../config/balance';
 
 export type TileKind = 'wall' | 'floor' | 'bush' | 'crate' | 'milcrate' | 'extract' | 'spawn';
 
@@ -114,7 +114,7 @@ export class MapData {
   }
 
   /**
-   * 壁タイルを横方向に連結した矩形にまとめる(物理ボディ数を減らすため)。
+   * 壁タイルを横方向に連結した矩形にまとめる(ミニマップを描く数を減らすため)。
    */
   wallRects(): Rect[] {
     const rects: Rect[] = [];
@@ -134,21 +134,25 @@ export class MapData {
   }
 
   /**
-   * 円が壁と重ならない位置まで押し出す(p を書き換える)。重なっていたら true。
+   * 体(WALL_BODY の縦長の形)が壁と重ならない位置まで押し出す(p を書き換える)。重なっていたら true。
    * 角で2枚の壁に触れることがあるので、深く重なった壁から順に直す
    */
-  pushOutOfWalls(p: { x: number; y: number }, radius: number): boolean {
+  pushOutOfWalls(p: { x: number; y: number }): boolean {
     const ts = this.tileSize;
+    const { half: radius, up, down } = WALL_BODY;
+    // 上下の端が丸い形。角に当たっても引っかからず、丸みに沿って滑る
+    const above = up - radius;
+    const below = down - radius;
     let moved = false;
     for (let pass = 0; pass < 4; pass++) {
       let depth = 0.01;
       let nx = 0;
       let ny = 0;
-      for (let ty = Math.floor((p.y - radius) / ts); ty <= Math.floor((p.y + radius) / ts); ty++) {
+      for (let ty = Math.floor((p.y - up) / ts); ty <= Math.floor((p.y + down) / ts); ty++) {
         for (let tx = Math.floor((p.x - radius) / ts); tx <= Math.floor((p.x + radius) / ts); tx++) {
           if (!this.isWall(tx, ty)) continue;
           const dx = p.x - Math.max(tx * ts, Math.min(p.x, (tx + 1) * ts));
-          const dy = p.y - Math.max(ty * ts, Math.min(p.y, (ty + 1) * ts));
+          const dy = Math.max(0, p.y - above - (ty + 1) * ts) + Math.min(0, p.y + below - ty * ts);
           const dist = Math.hypot(dx, dy);
           if (dist > 0) {
             if (radius - dist > depth) {
@@ -158,11 +162,11 @@ export class MapData {
             }
             continue;
           }
-          // 中心まで壁に入っている。壁でない側のうち、いちばん近い面から出す
+          // 芯まで壁に入っている。壁でない側のうち、いちばん近い面から出す
           let exit = Infinity;
           for (const [sx, sy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
             if (this.isWall(tx + sx, ty + sy)) continue;
-            const toFace = sx !== 0 ? (sx > 0 ? (tx + 1) * ts - p.x : p.x - tx * ts) : sy > 0 ? (ty + 1) * ts - p.y : p.y - ty * ts;
+            const toFace = sx !== 0 ? (sx > 0 ? (tx + 1) * ts - p.x : p.x - tx * ts) : sy > 0 ? (ty + 1) * ts - p.y + above : p.y + below - ty * ts;
             if (toFace >= exit) continue;
             exit = toFace;
             depth = radius + toFace;
@@ -177,6 +181,12 @@ export class MapData {
       moved = true;
     }
     return moved;
+  }
+
+  /** (x, y) から angle の向きへ、壁の少し手前までの距離。銃や腕を伸ばせる長さ */
+  distanceToWall(x: number, y: number, angle: number, maxDist: number): number {
+    const hit = this.raycastWall(x, y, Math.cos(angle), Math.sin(angle), maxDist);
+    return Math.hypot(hit.x - x, hit.y - y) - (hit.hit ? FEEL.gunGap : 0);
   }
 
   /** 2点の間に壁がないか */

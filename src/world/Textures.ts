@@ -46,6 +46,7 @@ export const GUN_TEX: Record<WeaponId, string> = {
 /** キャラの体の部品のキー名 */
 export const rigTex = (kind: RigKind) => ({
   torso: kind,
+  head: `${kind}_head`,
   arm: `${kind}_arm`,
   thigh: `${kind}_thigh`,
   shin: `${kind}_shin`,
@@ -112,6 +113,11 @@ export function generateTextures(scene: Phaser.Scene): void {
     g.fillStyle(fill).fillCircle(c, c, r);
     g.fillStyle(dark).fillCircle(c, c, r * 0.55);
     bakeTexture(g, tex.torso, c * 2, c * 2);
+    g.clear();
+    g.fillStyle(0x0f1216).fillCircle(15, 11, 9.5);
+    g.fillStyle(fill).fillCircle(15, 11, 8.2);
+    g.fillStyle(0x0f1216).fillRect(17, 9, 7, 4);
+    bakeTexture(g, tex.head, 30, 30);
     g.clear();
     // 画像の中心が関節。腕は右へ、脚は下へ伸ばす
     g.fillStyle(weapon.color).fillRect(weapon.length, 20 + weapon.y - weapon.thick / 2, weapon.length, weapon.thick);

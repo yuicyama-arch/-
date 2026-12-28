@@ -1,4 +1,5 @@
 import type { MapData } from '../world/MapData';
+import { rayCircle, rayShape, type HitShape, type HitZone } from './HitShapes';
 
 export type Team = 'player' | 'enemy';
 
@@ -31,13 +32,16 @@ export interface BulletTarget {
   readonly team: Team;
   readonly x: number;
   readonly y: number;
-  readonly hitRadius: number;
+  /** 体の各部位。絵の今の姿勢に重なっている */
+  readonly hitShapes: readonly HitShape[];
+  /** 中心からこの距離までに、すべての部位が収まる */
+  readonly hitReach: number;
   readonly alive: boolean;
 }
 
 export interface BulletHandlers<T extends BulletTarget> {
   onWall(b: Bullet, x: number, y: number): void;
-  onHit(b: Bullet, target: T, x: number, y: number): void;
+  onHit(b: Bullet, target: T, x: number, y: number, zone: HitZone): void;
 }
 
 /**
@@ -77,7 +81,7 @@ export class BulletSystem<T extends BulletTarget> {
       left -= hit.distance;
       if (b.pierces) b.pierced.push(hit.target);
       else b.active = false;
-      this.handlers.onHit(b, hit.target, b.x, b.y);
+      this.handlers.onHit(b, hit.target, b.x, b.y, hit.zone);
       if (!b.active) return;
     }
 
@@ -90,18 +94,30 @@ export class BulletSystem<T extends BulletTarget> {
     }
   }
 
-  private nearestHit(b: Bullet, maxDist: number, targets: readonly T[]): { target: T; distance: number } | null {
+  private nearestHit(b: Bullet, maxDist: number, targets: readonly T[]): { target: T; distance: number; zone: HitZone } | null {
     let target: T | null = null;
     let distance = maxDist;
+    let zone: HitZone = 'body';
     for (const t of targets) {
       if (!t.alive || t.team === b.team || b.pierced.includes(t)) continue;
-      const d = rayCircle(b, t.x, t.y, t.hitRadius + b.radius);
-      if (d !== null && d <= distance) {
-        distance = d;
-        target = t;
+      const near = rayCircle(b, t.x, t.y, t.hitReach + b.radius);
+      if (near === null || near > distance) continue;
+      let body = Infinity;
+      let limb = Infinity;
+      for (const s of t.hitShapes) {
+        const d = rayShape(b, s, b.radius);
+        if (d === null) continue;
+        if (s.zone === 'body') body = Math.min(body, d);
+        else limb = Math.min(limb, d);
       }
+      const d = Math.min(body, limb);
+      if (d > distance) continue;
+      distance = d;
+      target = t;
+      // 構えた腕の後ろに胴や頭があれば、腕で止まらず体に届いたとみなす
+      zone = body <= b.range - b.travelled ? 'body' : 'limb';
     }
-    return target && { target, distance };
+    return target && { target, distance, zone };
   }
 }
 
@@ -109,16 +125,4 @@ function advance(b: Bullet, distance: number): void {
   b.x += b.dx * distance;
   b.y += b.dy * distance;
   b.travelled += distance;
-}
-
-/** レイが円に入るまでの距離。当たらなければ null、最初から円の中なら 0 */
-function rayCircle(ray: Pick<Bullet, 'x' | 'y' | 'dx' | 'dy'>, cx: number, cy: number, r: number): number | null {
-  const ox = cx - ray.x;
-  const oy = cy - ray.y;
-  const c = ox * ox + oy * oy - r * r;
-  if (c <= 0) return 0;
-  const along = ox * ray.dx + oy * ray.dy;
-  if (along <= 0) return null;
-  const disc = along * along - c;
-  return disc < 0 ? null : along - Math.sqrt(disc);
 }
