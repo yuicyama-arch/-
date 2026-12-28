@@ -88,8 +88,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
   /** 物理の移動が反映された後に呼び、体の絵を追従させる */
   syncRig(dtMs: number): void {
     const swing = this.kind === 'rusher' ? this.strike * FEEL.clubStrike - this.brain.windup * FEEL.clubRaise : 0;
-    const back = this.rig.avoidWalls(this.shownFacing, dtMs, (a) => this.map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
-    this.rig.pose(this.shownFacing, { back, swing: Phaser.Math.DegToRad(swing) });
+    this.rig.avoidWalls(this.shownFacing, dtMs, (a) => this.map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
+    this.rig.pose(this.shownFacing, { swing: Phaser.Math.DegToRad(swing) });
     // 重なった時は、画面の下にいる方を手前に見せる
     this.rig.setDepth(8 + this.y / 1e4);
   }
