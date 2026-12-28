@@ -172,16 +172,18 @@ export class CombatFx {
     this.spray(this.sparks, x, y, Math.atan2(-dy, -dx), 55, FEEL.wallSparks);
   }
 
-  enemyHit(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number): void {
+  enemyHit(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number, limb: boolean): void {
     this.spray(this.blood, x, y, Math.atan2(dy, dx), 35, FEEL.bloodSparks);
     this.marker(this.hitMarkers, x, y, TINT.hit, FEEL.hitMarkerMs);
-    this.damageText(target, volley, x, y, damage, false);
+    // 手足に当たって減った時は、数字を小さく灰色にして見分けられるようにする
+    if (limb) this.damageText(target, volley, x, y, damage, '#aeb8c6', 0.8);
+    else this.damageText(target, volley, x, y, damage, '#ffffff', 1);
   }
 
   enemyKilled(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number): void {
     this.spray(this.blood, x, y, Math.atan2(dy, dx), 60, FEEL.killSparks);
     this.marker(this.hitMarkers, x, y, TINT.kill, FEEL.killMarkerMs);
-    this.damageText(target, volley, x, y, damage, true);
+    this.damageText(target, volley, x, y, damage, '#ff6a55', 1.35);
 
     this.expand(this.killFlashes, x, y, TINT.killFlash, FEEL.killFlashSize, FEEL.killFlashMs);
     this.expand(this.killRings, x, y, TINT.killRing, FEEL.killRingSize, FEEL.killRingMs);
@@ -277,7 +279,7 @@ export class CombatFx {
   }
 
   /** 同じ1発(散弾)のダメージは、1つの数字に足し込む */
-  private damageText(target: object, volley: number, x: number, y: number, damage: number, kill: boolean): void {
+  private damageText(target: object, volley: number, x: number, y: number, damage: number, color: string, scale: number): void {
     const prev = this.volleys.get(target);
     const same = prev?.volley === volley ? prev : null;
     const total = damage + (same?.damage ?? 0);
@@ -285,7 +287,7 @@ export class CombatFx {
     const ox = Phaser.Math.Between(-16, 16);
     const text = same?.text ?? this.takeText();
     // 強化で端数が出るので、丸めるのは表示だけにする
-    this.pop(text, x + ox, y - 14, String(Math.round(total)), kill ? '#ff6a55' : '#ffffff', kill ? 1.35 : 1, FEEL.damageTextMs);
+    this.pop(text, x + ox, y - 14, String(Math.round(total)), color, scale, FEEL.damageTextMs);
     this.volleys.set(target, { volley, damage: total, text });
   }
 
