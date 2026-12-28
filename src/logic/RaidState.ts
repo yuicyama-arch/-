@@ -15,7 +15,7 @@ export interface RaidEvents {
   warningBeep: boolean;
   /** 初めて脱出ゾーンに入った(増援を呼ぶ) */
   waveCalled: boolean;
-  /** 脱出カウントの秒が進んだ */
+  /** 脱出まで残り3・2・1秒になった。0 は脱出成功なので含めない */
   extractTick: boolean;
   /** このフレームでランが終わった */
   ended: boolean;
@@ -99,8 +99,8 @@ export class RaidState {
       this.waveDone = true;
       e.waveCalled = true;
     }
-    const before = Math.floor(this.extractMs / 1000);
+    const before = Math.ceil(this.extractMs / 1000);
     this.extractMs += dtMs;
-    e.extractTick = Math.floor(this.extractMs / 1000) !== before;
+    e.extractTick = Math.ceil(this.extractMs / 1000) !== before && this.extractMs < EXTRACT.holdMs;
   }
 }
