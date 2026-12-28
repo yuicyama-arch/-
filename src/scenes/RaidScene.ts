@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { createLoop, DIE_SFX, playSfx, SHOT_SFX, type PlayOptions, type SfxName } from '../audio/sfx';
+import { DIE_SFX, playSfx, SHOT_SFX, type PlayOptions, type SfxName } from '../audio/sfx';
 import {
   BULLET,
   CAMERA,
@@ -68,7 +68,6 @@ export class RaidScene extends Phaser.Scene {
   private loot!: LootField;
   private zone!: { x: number; y: number };
   private zoneGfx!: Phaser.GameObjects.Graphics;
-  private heartbeat: Phaser.Sound.BaseSound | null = null;
   /** 揺れるカメラに映るもの / 画面に固定されるもの */
   private worldLayer!: Phaser.GameObjects.Layer;
   private uiLayer!: Phaser.GameObjects.Layer;
@@ -170,7 +169,6 @@ export class RaidScene extends Phaser.Scene {
     this.zone = this.map.tileCenter(setup.extract);
     this.zoneGfx = this.add.graphics().setDepth(1);
     this.worldLayer.add(this.zoneGfx);
-    this.heartbeat = createLoop(this, 'heartbeat');
 
     this.setupCameras();
     this.controls = new TouchControls(this, this.player.weapon.def.chargeMs > 0);
@@ -187,8 +185,6 @@ export class RaidScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.drawOverlays, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.drawOverlays, this);
-      this.heartbeat?.destroy();
-      this.heartbeat = null;
     });
   }
 
@@ -312,7 +308,6 @@ export class RaidScene extends Phaser.Scene {
     if (this.committed) return;
     this.committed = true;
     raid.end(outcome);
-    this.heartbeat?.stop();
     this.player.body.stop();
     const extracted = outcome === 'extracted';
     if (this.tutorial && extracted && !loadSave().tutorialDone) raid.loot.scrap += TUTORIAL.reward;
@@ -430,17 +425,12 @@ export class RaidScene extends Phaser.Scene {
       this.hud.startWarning();
       this.hud.showBanner('残り30秒 脱出しろ!', '#ff6a55');
       playSfx(this, 'alarm', { detune: 0 });
-    } else if (e.warningBeep) {
+    } else if (e.warningBeep && !this.raid.extracting) {
       playSfx(this, 'warning', { detune: 0 });
     }
     if (e.waveCalled) this.callWave();
-    // 3・2・1 と音程を上げて緊張感を出す
-    if (e.extractTick) playSfx(this, 'extractTick', { detune: this.raid.extractProgress * 700 });
-
-    if (this.heartbeat && this.raid.extracting !== this.heartbeat.isPlaying) {
-      if (this.raid.extracting) this.heartbeat.play();
-      else this.heartbeat.stop();
-    }
+    // 3・2・1 を同じ調子で鳴らし、0 で脱出成功の曲につなげる。ほかの合図は重ねない
+    if (e.extractTick) playSfx(this, 'extractTick', { detune: 0 });
 
     if (!e.ended) return;
     if (this.raid.outcome === 'extracted') {
@@ -457,7 +447,6 @@ export class RaidScene extends Phaser.Scene {
   /** 脱出を始めた自機を囲むように、増援を1回だけ呼ぶ */
   private callWave(): void {
     this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
-    playSfx(this, 'alarm', { detune: 200 });
     const squad = new SquadLink();
     this.waveSpots().forEach((p, i) => {
       const g = new Enemy(this, this.worldLayer, this.plan.wave[i], p.x, p.y, squad, this.map, this.nav, this.plan.threat);

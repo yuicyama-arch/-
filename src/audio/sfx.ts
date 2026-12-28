@@ -34,7 +34,6 @@ export const SFX = {
   extractTick: 'sfx_extract_tick',
   extracted: 'sfx_extracted',
   timeUp: 'sfx_time_up',
-  heartbeat: 'sfx_heartbeat',
   count: 'sfx_count',
   upgrade: 'sfx_upgrade',
   unlock: 'sfx_unlock',
@@ -271,17 +270,6 @@ const VOICES: Record<Exclude<SfxName, RecordedOnly>, VoiceSpec> = {
     make: () => mix(0.45, tone(0, 523, 6), tone(0.1, 659, 6), tone(0.2, 784, 5), tone(0.32, 1047, 4.5)),
   },
   timeUp: { seconds: 0.9, make: () => mix(0.5, tone(0, 392, 7), tone(0.18, 311, 6), tone(0.38, 233, 5)) },
-  heartbeat: {
-    // ドクン、の2拍。ループ再生するので長さが1周期になる
-    seconds: 0.62,
-    make: (rate) => {
-      const lub = sweep(rate, 95, 42, 22);
-      // 低音だけではスマホのスピーカーで聞こえないので、300Hz 前後の打音を重ねる
-      const beat = (u: number) =>
-        u < 0 ? 0 : lub(u) * 0.7 * Math.exp(-u * 17) + (Math.sin(TAU * 310 * u) + Math.sin(TAU * 465 * u) * 0.5) * 0.6 * Math.min(1, u * 300) * Math.exp(-u * 32);
-      return (t) => beat(t) + beat(t - 0.17) * 0.7;
-    },
-  },
   count: { seconds: 0.05, make: () => mix(0.6, tone(0, 1500, 80)) },
   // 強化: 金具を締める音のあとに、短く上がる
   upgrade: { seconds: 0.42, make: () => mix(0.5, click(0, 1900), click(0.07, 2400), tone(0.12, 659, 12), tone(0.19, 988, 10)) },
@@ -435,10 +423,4 @@ export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune, 
 /** 鳴っている途中の音を止める */
 export function stopSfx(scene: Phaser.Scene, name: SfxName): void {
   for (const key of playable.get(name) ?? []) scene.sound.stopByKey(key);
-}
-
-/** 鳴らし続ける音。返り値を stop / destroy で止める。音声が使えなければ null */
-export function createLoop(scene: Phaser.Scene, name: SfxName): Phaser.Sound.BaseSound | null {
-  const key = playable.get(name)?.[0];
-  return key ? scene.sound.add(key, { loop: true, volume: SOUND[name] }) : null;
 }
