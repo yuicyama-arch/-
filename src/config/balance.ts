@@ -198,6 +198,8 @@ export interface WeaponDef {
   range: number;
   /** 弾速(px/s)。ほぼ即着弾だが弾道は見える速さ */
   bulletSpeed: number;
+  /** 1Lvごとに増える弾速(元の値に対する割合) */
+  bulletSpeedPerLevel: number;
   /** 拡散角(度): 初期→最大。弾が散る扇の全幅(照準線を中心に ±半分) */
   spreadMin: number;
   spreadMax: number;
@@ -242,6 +244,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadPerShell: false,
     range: 550,
     bulletSpeed: 1700,
+    bulletSpeedPerLevel: 0.03,
     spreadMin: 2,
     spreadMax: 8,
     spreadPerShot: 0.9,
@@ -269,6 +272,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadPerShell: false,
     range: 380,
     bulletSpeed: 2500,
+    bulletSpeedPerLevel: 0.03,
     spreadMin: 4,
     spreadMax: 12,
     spreadPerShot: 0.8,
@@ -296,6 +300,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadPerShell: true,
     range: 260,
     bulletSpeed: 1700,
+    bulletSpeedPerLevel: 0.03,
     spreadMin: 12,
     spreadMax: 12,
     spreadPerShot: 0,
@@ -324,6 +329,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadPerShell: false,
     range: 800,
     bulletSpeed: 3000,
+    // もともと十分に速く、強くなりすぎるので伸ばさない
+    bulletSpeedPerLevel: 0,
     spreadMin: 0.5,
     spreadMax: 0.5,
     spreadPerShot: 0,
@@ -351,8 +358,9 @@ export const META = {
   unlockBlueprints: 5,
   /** Lv1→2、2→3、… の強化に使うスクラップ。段数がそのまま最大レベルを決める */
   upgradeCosts: [40, 60, 80, 110, 140, 170, 200, 240, 280],
-  /** 1Lvごとに減る拡散(元の値に対する割合)。増える威力は武器ごとの damagePerLevel */
+  /** 1Lvごとに減る拡散とリロード時間(元の値に対する割合)。威力と弾速の伸びは武器ごとに決める */
   spreadPerLevel: 0.03,
+  reloadPerLevel: 0.01,
 } as const;
 
 // ---------------------------------------------------------------------------
