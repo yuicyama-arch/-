@@ -15,6 +15,7 @@ import {
   SOUND,
   TUTORIAL,
   WORLD,
+  type EnemyKind,
 } from '../config/balance';
 import mapJson from '../data/map01.json';
 import { Enemy } from '../entities/Enemy';
@@ -455,8 +456,8 @@ export class RaidScene extends Phaser.Scene {
   private callWave(): void {
     this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
     const squad = new SquadLink();
-    this.waveSpots().forEach((p, i) => {
-      const g = new Enemy(this, this.worldLayer, this.plan.wave[i], p.x, p.y, squad, this.map, this.nav, this.plan.threat);
+    this.waveSpots().forEach((p) => {
+      const g = new Enemy(this, this.worldLayer, p.kind, p.x, p.y, squad, this.map, this.nav, this.plan.threat);
       this.enemies.push(g);
       this.targets.push(g);
       this.enemyGroup.add(g);
@@ -466,27 +467,34 @@ export class RaidScene extends Phaser.Scene {
     });
   }
 
-  /** 自機から適度に離れ、歩いて来られる床を選ぶ。撃ち合いになるよう見通せる場所を優先する */
-  private waveSpots(): { x: number; y: number }[] {
+  /** 増援の種類ごとに決めた距離だけ自機から離れ、歩いて来られる床を選ぶ。撃ち合いになるよう見通せる場所を優先する */
+  private waveSpots(): { kind: EnemyKind; x: number; y: number }[] {
     const { x: px, y: py } = this.player;
-    const spots: { x: number; y: number; seen: boolean }[] = [];
+    const spots: { x: number; y: number; dist: number; seen: boolean }[] = [];
+    const farthest = Math.max(...Object.values(EXTRACT.waveDist).map(([, max]) => max));
     for (let ty = 0; ty < this.map.height; ty++) {
       for (let tx = 0; tx < this.map.width; tx++) {
         const p = this.map.tileCenter({ tx, ty });
-        const d = Math.hypot(p.x - px, p.y - py);
-        if (d < EXTRACT.waveMinDist || d > EXTRACT.waveMaxDist || this.map.isWall(tx, ty)) continue;
-        spots.push({ ...p, seen: this.map.hasLineOfSight(p.x, p.y, px, py) });
+        const dist = Math.hypot(p.x - px, p.y - py);
+        if (dist > farthest || this.map.isWall(tx, ty)) continue;
+        spots.push({ ...p, dist, seen: this.map.hasLineOfSight(p.x, p.y, px, py) });
       }
     }
     Phaser.Utils.Array.Shuffle(spots);
     spots.sort((a, b) => Number(b.seen) - Number(a.seen));
 
-    const picked: { x: number; y: number }[] = [];
-    for (const s of spots) {
-      if (picked.length === this.plan.wave.length) break;
-      const spaced = picked.every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing);
-      // 経路探索は重いので、実際に使う候補だけ調べる
-      if (spaced && this.nav.findPath(s, this.player).length > 0) picked.push(s);
+    const picked: { kind: EnemyKind; x: number; y: number }[] = [];
+    for (const kind of this.plan.wave) {
+      const [min, max] = EXTRACT.waveDist[kind];
+      const spot = spots.find(
+        (s) =>
+          s.dist >= min &&
+          s.dist <= max &&
+          picked.every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing) &&
+          // 経路探索は重いので、ほかの条件に合う候補だけ調べる
+          this.nav.findPath(s, this.player).length > 0,
+      );
+      if (spot) picked.push({ kind, x: spot.x, y: spot.y });
     }
     return picked;
   }
