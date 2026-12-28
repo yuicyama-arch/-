@@ -151,9 +151,11 @@ export const EXTRACT = {
   radius: 84,
   /** ゾーンを出た時に進み具合が減る速さ(滞在時に対する倍率) */
   decay: 1.5,
-  /** 増援が湧く場所: 自機からの距離(px) */
-  waveMinDist: 300,
-  waveMaxDist: 470,
+  /**
+   * 増援が湧く場所: 自機からの距離(px)の [最小, 最大]。
+   * 突進してくるラッシャーは、迎え撃つ間ができるよう遠くから来させる(見失う距離の 600 は超えない)
+   */
+  waveDist: { grunt: [300, 470], rusher: [480, 590], marksman: [300, 470] },
   /** 増援どうしの間隔(px) */
   waveSpacing: 70,
 } as const;
@@ -371,7 +373,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedMul: 1.0,
     noiseRange: 700,
     pierces: true,
-    tapError: 18,
+    tapError: 15,
     fireOnRelease: true,
     chargeMs: 200,
     power: { still: [0.75, 1], moving: [0.5, 0.75] },
