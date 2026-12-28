@@ -81,8 +81,16 @@ export class LoadoutScene extends Phaser.Scene {
     const rowLeft = (left + right - rowW) / 2;
 
     this.text(rowLeft, 24, '武器を選ぶ', 18, '#e6edf3', true).setOrigin(0, 0.5);
-    const { name, damagePerLevel } = WEAPONS[save.equipped];
-    this.text(rowLeft + 108, 25, `${name} の強化: 1Lvで 威力+${percent(damagePerLevel)} 拡散-${percent(META.spreadPerLevel)}`, 12, '#9aa4b2').setOrigin(0, 0.5);
+    const { name, damagePerLevel, bulletSpeedPerLevel } = WEAPONS[save.equipped];
+    const gains = [
+      `威力+${percent(damagePerLevel)}`,
+      ...(bulletSpeedPerLevel > 0 ? [`弾速+${percent(bulletSpeedPerLevel)}`] : []),
+      `拡散-${percent(META.spreadPerLevel)}`,
+      `リロード-${percent(META.reloadPerLevel)}`,
+    ];
+    const hint = this.text(rowLeft + 108, 25, `${name} の強化 1Lvごとに\n${gains.join(' ')}`, 12, '#9aa4b2').setOrigin(0, 0.5);
+    // 狭い画面では、右の所持数に重ならない大きさまで縮める
+    hint.setScale(Math.min(1, (rowW - 108 - 160) / hint.width));
     this.amount(rowLeft + rowW, 24, 'blueprint', save.blueprint);
     this.amount(rowLeft + rowW - 80, 24, 'scrap', save.scrap);
 
