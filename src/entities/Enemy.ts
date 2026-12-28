@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ENEMIES, ENEMY_AI, FEEL, type EnemyDef, type EnemyKind } from '../config/balance';
 import type { BulletTarget } from '../logic/Bullets';
 import { createBrain, type EnemyBrain, type EnemyIntent, type PlayerView } from '../logic/EnemyBrain';
+import type { Threat } from '../logic/Levels';
 import type { NavGrid } from '../logic/NavGrid';
 import type { MapData } from '../world/MapData';
 import { TEX } from '../world/Textures';
@@ -32,6 +33,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     readonly squad: number,
     private readonly map: MapData,
     nav: NavGrid,
+    threat: Threat,
   ) {
     super(scene, x, y, TEX[kind]);
     this.def = ENEMIES[kind];
@@ -42,7 +44,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     const r = this.def.radius;
     this.body.setCircle(r, this.width / 2 - r, this.height / 2 - r);
     this.setDepth(8);
-    this.brain = createBrain(kind, { x, y }, map, nav, Math.random);
+    this.brain = createBrain(kind, { x, y }, map, nav, Math.random, threat);
   }
 
   get alive(): boolean {

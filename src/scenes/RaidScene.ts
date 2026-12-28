@@ -4,7 +4,6 @@ import {
   BULLET,
   CAMERA,
   CONTROLS,
-  DIFFICULTY,
   EXTRACT,
   FEEL,
   GRUNT,
@@ -15,7 +14,6 @@ import {
   SOUND,
   TUTORIAL,
   WORLD,
-  type EnemyKind,
 } from '../config/balance';
 import mapJson from '../data/map01.json';
 import { Enemy } from '../entities/Enemy';
@@ -24,9 +22,10 @@ import { CombatFx } from '../fx/CombatFx';
 import { TouchControls, type ControlState } from '../input/TouchControls';
 import { BulletSystem, type Bullet } from '../logic/Bullets';
 import type { PlayerView } from '../logic/EnemyBrain';
+import { levelPlan, type LevelPlan } from '../logic/Levels';
 import { rollLoot, type LootDrop } from '../logic/Loot';
 import { NavGrid } from '../logic/NavGrid';
-import { difficultyIndex, rollSetup, tutorialSetup, type RaidSetup } from '../logic/RaidSetup';
+import { rollSetup, tutorialSetup, type RaidSetup } from '../logic/RaidSetup';
 import { RaidState, type Outcome } from '../logic/RaidState';
 import { TapFire } from '../logic/TapFire';
 import { Tutorial, type TutorialFacts, type TutorialStep } from '../logic/Tutorial';
@@ -99,8 +98,9 @@ export class RaidScene extends Phaser.Scene {
   private volley = 0;
   private readonly hits = new Map<Enemy, Hit>();
   private hitStopMs = 0;
-  /** 脱出を始めた時に湧く増援 */
-  private wave: readonly EnemyKind[] = [];
+  /** 出撃したレベルと、その内容(敵の編成・激しさ・物資の量) */
+  private stage = 1;
+  private plan!: LevelPlan;
   /** チュートリアル中だけある */
   private tutorial: Tutorial | null = null;
   private readonly facts: TutorialFacts = { movedPx: 0, cratesOpened: 0, kills: 0, reloaded: false };
@@ -130,13 +130,14 @@ export class RaidScene extends Phaser.Scene {
 
     this.physics.world.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
     const save = loadSave();
-    const difficulty = DIFFICULTY[difficultyIndex(save.runs)];
     this.tutorial = data.tutorial ? new Tutorial() : null;
     Object.assign(this.facts, { movedPx: 0, cratesOpened: 0, kills: 0, reloaded: false } satisfies TutorialFacts);
-    this.wave = data.tutorial ? TUTORIAL.wave : difficulty.wave;
+    this.stage = data.tutorial ? 1 : save.stage;
+    this.plan = levelPlan(this.stage);
+    if (data.tutorial) this.plan.wave = [...TUTORIAL.wave];
     const setup = data.tutorial
       ? tutorialSetup(this.map)
-      : rollSetup(this.map, difficulty.squads, this.registry.get(LAST_SPAWN) ?? null, Math.random);
+      : rollSetup(this.map, this.plan.squads, this.registry.get(LAST_SPAWN) ?? null, Math.random);
     this.registry.set(LAST_SPAWN, setup.spawn);
     const spawn = this.map.tileCenter(setup.spawn);
     this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, weaponAt(data.weapon, save.weapons[data.weapon]));
@@ -179,6 +180,7 @@ export class RaidScene extends Phaser.Scene {
 
     this.addExitButton();
     if (this.tutorial) this.hud.setGuide(GUIDE[this.tutorial.current]);
+    else this.hud.showBanner(`レベル ${this.stage}`, '#e6edf3');
 
     // キーボードでの確認用
     this.input.keyboard?.on('keydown-R', () => this.player.weapon.requestReload());
@@ -220,7 +222,7 @@ export class RaidScene extends Phaser.Scene {
     this.enemies = [];
     squads.forEach(({ at, members }, index) => {
       this.openTilesNear(at.tx, at.ty, members.length).forEach((p, i) => {
-        this.enemies.push(new Enemy(this, this.worldLayer, members[i], p.x, p.y, index, this.map, this.nav));
+        this.enemies.push(new Enemy(this, this.worldLayer, members[i], p.x, p.y, index, this.map, this.nav, this.plan.threat));
       });
     });
   }
@@ -314,10 +316,11 @@ export class RaidScene extends Phaser.Scene {
     this.heartbeat?.stop();
     this.player.body.stop();
     const extracted = outcome === 'extracted';
-    const before = loadSave();
-    if (this.tutorial && extracted && !before.tutorialDone) raid.loot.scrap += TUTORIAL.reward;
+    if (this.tutorial && extracted && !loadSave().tutorialDone) raid.loot.scrap += TUTORIAL.reward;
     const secured = extracted ? raid.loot : null;
-    const stash = this.tutorial ? commitTutorial(secured, extracted || outcome === 'exit') : commitRun(secured);
+    const { save: stash, levelUp } = this.tutorial
+      ? { save: commitTutorial(secured, extracted || outcome === 'exit'), levelUp: false }
+      : commitRun(secured, this.stage);
     const data: ResultData = {
       outcome,
       elapsedMs: raid.elapsedMs,
@@ -325,7 +328,8 @@ export class RaidScene extends Phaser.Scene {
       loot: { ...raid.loot },
       stash: { scrap: stash.scrap, blueprint: stash.blueprint },
       tutorial: this.tutorial !== null,
-      harder: difficultyIndex(stash.runs) > difficultyIndex(before.runs),
+      stage: this.stage,
+      levelUp,
     };
     this.time.delayedCall(delayMs, () => this.scene.start('Result', data));
   }
@@ -467,7 +471,7 @@ export class RaidScene extends Phaser.Scene {
     this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
     playSfx(this, 'alarm', { detune: 200 });
     this.waveSpots().forEach((p, i) => {
-      const g = new Enemy(this, this.worldLayer, this.wave[i], p.x, p.y, WAVE_SQUAD, this.map, this.nav);
+      const g = new Enemy(this, this.worldLayer, this.plan.wave[i], p.x, p.y, WAVE_SQUAD, this.map, this.nav, this.plan.threat);
       this.enemies.push(g);
       this.targets.push(g);
       this.enemyGroup.add(g);
@@ -494,7 +498,7 @@ export class RaidScene extends Phaser.Scene {
 
     const picked: { x: number; y: number }[] = [];
     for (const s of spots) {
-      if (picked.length === this.wave.length) break;
+      if (picked.length === this.plan.wave.length) break;
       const spaced = picked.every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing);
       // 経路探索は重いので、実際に使う候補だけ調べる
       if (spaced && this.nav.findPath(s, this.player).length > 0) picked.push(s);
@@ -531,7 +535,7 @@ export class RaidScene extends Phaser.Scene {
   private onCrateOpen(crate: Crate): void {
     this.facts.cratesOpened++;
     playSfx(this, 'crateOpen');
-    this.loot.scatter(crate.x, crate.y, rollLoot(crate.kind, this.player.weapon.def.magazine, Math.random));
+    this.loot.scatter(crate.x, crate.y, rollLoot(crate.kind, this.player.weapon.def.magazine, this.plan.scrap, Math.random));
   }
 
   private onCollect(drop: LootDrop, x: number, y: number): void {
@@ -642,7 +646,7 @@ export class RaidScene extends Phaser.Scene {
           this.fx.slash(e.x, e.y, intent.angle);
           playSfx(this, 'melee', { gain });
           if (intent.action === 'melee') {
-            this.hurtPlayer(RUSHER.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
+            this.hurtPlayer(RUSHER.damage * this.plan.threat.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
           }
           break;
       }
@@ -660,7 +664,7 @@ export class RaidScene extends Phaser.Scene {
       dy: Math.sin(angle),
       speed: gun.bulletSpeed,
       radius: BULLET.enemyRadius,
-      damage: gun.damage,
+      damage: gun.damage * this.plan.threat.damage,
       range: gun.range,
       pierces: false,
       volley: 0,
@@ -717,7 +721,7 @@ export class RaidScene extends Phaser.Scene {
     this.fx.enemyKilled(e, b.volley, x, y, b.dx, b.dy, damage);
     this.fx.shake(FEEL.shakeKill);
     this.hud.setCounter('kills', this.raid.kills);
-    this.loot.scatter(e.x, e.y, rollLoot(e.kind, this.player.weapon.def.magazine, Math.random));
+    this.loot.scatter(e.x, e.y, rollLoot(e.kind, this.player.weapon.def.magazine, this.plan.scrap, Math.random));
     playSfx(this, 'kill');
     e.die(b.dx, b.dy);
     this.hitStopMs = FEEL.hitStopKillMs;

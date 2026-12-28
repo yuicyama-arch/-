@@ -1,5 +1,6 @@
-import { DIFFICULTY, SETUP, TUTORIAL, type EnemyKind, type Squad } from '../config/balance';
+import { SETUP, TUTORIAL, type EnemyKind } from '../config/balance';
 import type { MapData, TilePos } from '../world/MapData';
+import type { Squad } from './Levels';
 
 /** 1ラン分の配置。壁の形は変えず、マップ上の候補地から毎回選ぶ */
 export interface RaidSetup {
@@ -8,11 +9,6 @@ export interface RaidSetup {
   squads: { at: TilePos; members: readonly EnemyKind[] }[];
   crates: TilePos[];
   milcrates: TilePos[];
-}
-
-/** 通算のラン回数に応じた難易度の段階(0 から) */
-export function difficultyIndex(runs: number): number {
-  return DIFFICULTY.filter((d) => runs >= d.fromRuns).length - 1;
 }
 
 /** チュートリアルの、毎回同じ配置 */
