@@ -20,7 +20,7 @@ export const PLAYER = {
   speed: 200,
   /** 当たり判定の半径(px) */
   radius: 14,
-  /** 非戦闘この時間で自動回復開始 */
+  /** 最後に被弾してからこの時間で自動回復開始。撃っても中断しない */
   regenDelayMs: 4000,
   /** 自動回復量(HP/s) */
   regenPerSec: 20,
@@ -66,8 +66,12 @@ export const CONTROLS = {
   reloadButtonRight: 252,
   reloadButtonBottom: 56,
   reloadButtonRadius: 32,
-  /** リロードボタンの当たり判定の半径(見た目より広くして押し損ねを防ぐ) */
-  reloadButtonHitRadius: 44,
+  /** リロードボタンの当たり判定を、見た目よりどれだけ広げるか(px)。押し損ねを防ぐ */
+  reloadButtonHitMargin: 12,
+  /** 配置設定で変えられる、スティックとボタンの大きさ(倍率) */
+  sizeMin: 0.6,
+  sizeMax: 1.4,
+  sizeStep: 0.1,
   /** 配置設定で、ボタンの上端がこれより上に来ないようにする(px)。体力や地図と重ねない */
   layoutTopMargin: 100,
 } as const;

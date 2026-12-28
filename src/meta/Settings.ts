@@ -1,4 +1,4 @@
-import { defaultLayout, type ControlId, type ControlLayout } from '../input/ControlLayout';
+import { clampSize, defaultLayout, type ControlId, type ControlLayout } from '../input/ControlLayout';
 
 const KEY = 'scrap-raid-settings';
 
@@ -22,8 +22,9 @@ export function loadSettings(): Settings {
   const saved = record(d.layout);
   const layout = defaultLayout();
   for (const id of Object.keys(layout) as ControlId[]) {
-    const { side, bottom } = record(saved[id]);
-    if (Number.isFinite(side) && Number.isFinite(bottom)) layout[id] = { side: side as number, bottom: bottom as number };
+    const { side, bottom, size } = record(saved[id]);
+    if (Number.isFinite(side) && Number.isFinite(bottom)) Object.assign(layout[id], { side, bottom });
+    if (Number.isFinite(size)) layout[id].size = clampSize(size as number);
   }
   return { fixedMoveStick: d.fixedMoveStick === true, fixedAimStick: d.fixedAimStick === true, layout, sound: d.sound !== false };
 }

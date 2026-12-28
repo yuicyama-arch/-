@@ -79,7 +79,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   }
 
   onFired(): void {
-    this.calmMs = 0;
     this.revealMs = STEALTH.revealOnFireMs;
     this.kick = this.weapon.def.kick;
   }
