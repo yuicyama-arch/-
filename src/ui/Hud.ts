@@ -326,7 +326,7 @@ export class Hud {
 
   private drawAmmo(): void {
     const { weapon } = this.player;
-    this.ammoText.setText(weapon.reloading ? '…' : String(weapon.ammo));
+    this.ammoText.setText(weapon.reloading && weapon.ammo === 0 ? '…' : String(weapon.ammo));
     this.reserveText.setText(String(weapon.reserve)).setTint(weapon.reserve === 0 ? 0xff6a55 : 0xffffff);
     const low = weapon.ammo <= weapon.def.magazine * 0.25;
     this.ammoText.setTint(low && !weapon.reloading ? 0xff6a55 : 0xffffff);

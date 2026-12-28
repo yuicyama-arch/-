@@ -195,7 +195,7 @@ export interface WeaponDef {
   /** 出撃時の予備弾 */
   reserve: number;
   reloadMs: number;
-  /** 1発ずつ込める(ショットガン)。reloadMs は空から満タンまでの時間で、途中で撃って中断できる */
+  /** 1発ずつ込める(ショットガン)。reloadMs は空から満タンまでの時間で、中断してもそれまでに込めた分は残る */
   reloadPerShell: boolean;
   range: number;
   /** 弾速(px/s)。ほぼ即着弾だが弾道は見える速さ */
