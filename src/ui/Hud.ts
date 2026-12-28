@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONTROLS, EXTRACT, FEEL, PLAYER } from '../config/balance';
 import type { Player } from '../entities/Player';
-import { controlRadius } from '../input/ControlLayout';
+import { controlHitRadius, controlRadius } from '../input/ControlLayout';
 import type { TouchControls } from '../input/TouchControls';
 import type { VirtualStick } from '../input/VirtualStick';
 import type { LootKind } from '../logic/Loot';
@@ -55,6 +55,7 @@ export class Hud {
   private mapZone: Phaser.GameObjects.Arc;
   private reloadBtn: Phaser.GameObjects.Image;
   private reloadRing: Phaser.GameObjects.Graphics;
+  private readonly reloadRadius: number;
   private ammoText: Phaser.GameObjects.Text;
   private reserveText: Phaser.GameObjects.Text;
   private reloadLabel: Phaser.GameObjects.Text;
@@ -88,17 +89,18 @@ export class Hud {
     this.vignette = mk(TEX.vignette, 1, 0).setOrigin(0).setDepth(0).setVisible(true);
     this.warnVignette = mk(TEX.vignette, 1, 0).setOrigin(0).setDepth(0).setVisible(true);
 
-    const baseScale = controlRadius('move') / STICK_BASE_RADIUS;
-    const knobScale = CONTROLS.knobRadius / 38;
+    const { layout } = this.controls;
+    const baseScale = (id: 'move' | 'aim') => controlRadius(layout, id) / STICK_BASE_RADIUS;
+    const knobScale = (id: 'move' | 'aim') => (CONTROLS.knobRadius * layout[id].size) / 38;
 
     // 指を置く目安(押していない時だけ薄く表示)
-    this.leftGuide = mk(TEX.base, baseScale, 0.35).setVisible(true);
-    this.rightGuide = mk(TEX.base, baseScale, 0.35).setVisible(true);
+    this.leftGuide = mk(TEX.base, baseScale('move'), 0.35).setVisible(true);
+    this.rightGuide = mk(TEX.base, baseScale('aim'), 0.35).setVisible(true);
 
-    this.leftBase = mk(TEX.base, baseScale, 1);
-    this.leftKnob = mk(TEX.knob, knobScale, 1);
-    this.rightBase = mk(TEX.base, baseScale, 1);
-    this.rightKnob = mk(TEX.knob, knobScale, 1);
+    this.leftBase = mk(TEX.base, baseScale('move'), 1);
+    this.leftKnob = mk(TEX.knob, knobScale('move'), 1);
+    this.rightBase = mk(TEX.base, baseScale('aim'), 1);
+    this.rightKnob = mk(TEX.knob, knobScale('aim'), 1);
 
     this.hpBar = scene.add.graphics();
     layer.add(this.hpBar);
@@ -127,8 +129,9 @@ export class Hud {
     scene.tweens.add({ targets: this.mapZone, scale: 1.5, alpha: 0.5, duration: 600, yoyo: true, repeat: -1 });
 
     // リロードボタン(残弾表示を兼ねる)。右スティックを奪わないよう伝播を止める
-    const btnScale = CONTROLS.reloadButtonRadius / STICK_BASE_RADIUS;
-    const hitR = CONTROLS.reloadButtonHitRadius / btnScale;
+    this.reloadRadius = controlRadius(layout, 'reload');
+    const btnScale = this.reloadRadius / STICK_BASE_RADIUS;
+    const hitR = controlHitRadius(layout, 'reload') / btnScale;
     this.reloadBtn = mk(TEX.base, btnScale, 1).setVisible(true);
     this.reloadBtn.setInteractive(new Phaser.Geom.Circle(80, 80, hitR), Phaser.Geom.Circle.Contains);
     this.reloadBtn.on(
@@ -140,8 +143,8 @@ export class Hud {
     );
     this.reloadRing = scene.add.graphics().setDepth(5);
     layer.add(this.reloadRing);
-    this.ammoText = text(24, '#ffffff', true).setOrigin(0.5);
-    this.reserveText = text(12, '#b8c1cc').setOrigin(0.5);
+    this.ammoText = text(Math.round(24 * layout.reload.size), '#ffffff', true).setOrigin(0.5);
+    this.reserveText = text(Math.round(12 * layout.reload.size), '#b8c1cc').setOrigin(0.5);
     this.reloadLabel = text(10, '#b8c1cc').setOrigin(0.5).setText('リロード');
 
     this.guideText = scene.add
@@ -198,9 +201,10 @@ export class Hud {
     const { x: bx, y: by } = this.controls.position('reload');
     this.reloadBtn.setPosition(bx, by);
     this.reloadRing.setPosition(bx, by);
-    this.ammoText.setPosition(bx, by - 5);
-    this.reserveText.setPosition(bx, by + 14);
-    this.reloadLabel.setPosition(bx, by - CONTROLS.reloadButtonRadius - 14);
+    const { size } = this.controls.layout.reload;
+    this.ammoText.setPosition(bx, by - 5 * size);
+    this.reserveText.setPosition(bx, by + 14 * size);
+    this.reloadLabel.setPosition(bx, by - this.reloadRadius - 14);
   }
 
   /** ミニマップの左端。退出ボタンをその隣に置くために公開する */
@@ -328,7 +332,7 @@ export class Hud {
     this.ammoText.setTint(low && !weapon.reloading ? 0xff6a55 : 0xffffff);
     const ratio = weapon.reloading ? weapon.reloadProgress : weapon.ammo / weapon.def.magazine;
     this.reloadRing.clear();
-    drawArc(this.reloadRing, 0, 0, CONTROLS.reloadButtonRadius + 3, ratio, weapon.reloading ? 0xf2b532 : low ? 0xff6a55 : 0xe6edf3, 4);
+    drawArc(this.reloadRing, 0, 0, this.reloadRadius + 3, ratio, weapon.reloading ? 0xf2b532 : low ? 0xff6a55 : 0xe6edf3, 4);
   }
 }
 

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONTROLS } from '../config/balance';
 import { loadSettings } from '../meta/Settings';
-import { controlPosition, type ControlId } from './ControlLayout';
+import { controlPosition, type ControlId, type ControlLayout } from './ControlLayout';
 import { VirtualStick } from './VirtualStick';
 
 /**
@@ -31,7 +31,10 @@ export interface ControlState {
  */
 export class TouchControls {
   private readonly settings = loadSettings();
-  readonly left = new VirtualStick({ followBase: CONTROLS.leftStickFollows && !this.settings.fixedMoveStick });
+  readonly left = new VirtualStick({
+    followBase: CONTROLS.leftStickFollows && !this.settings.fixedMoveStick,
+    size: this.settings.layout.move.size,
+  });
   readonly right: VirtualStick;
 
   readonly state: ControlState = {
@@ -62,14 +65,16 @@ export class TouchControls {
     private readonly scene: Phaser.Scene,
     private readonly holdToCharge: boolean,
   ) {
-    this.right = new VirtualStick({ followBase: CONTROLS.rightStickFollows, holdIsTap: holdToCharge });
+    this.right = new VirtualStick({ followBase: CONTROLS.rightStickFollows, size: this.settings.layout.aim.size, holdIsTap: holdToCharge });
     // 同時タッチ: 左右スティック + 予備
     scene.input.addPointer(3);
 
     scene.input.on(Phaser.Input.Events.POINTER_DOWN, this.onDown, this);
     scene.input.on(Phaser.Input.Events.POINTER_UP, this.onUp, this);
     scene.input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.onUp, this);
-    scene.input.on(Phaser.Input.Events.GAME_OUT, this.onGameOut, this);
+    // GAME_OUT では離さない。どれか1本の指が画面の端からはみ出しただけで届くので、
+    // 使うと、押したままの移動スティックまで切れて立ち止まってしまう
+    scene.game.events.on(Phaser.Core.Events.HIDDEN, this.releaseAll, this);
 
     if (scene.input.keyboard) {
       const K = Phaser.Input.Keyboard.KeyCodes;
@@ -102,13 +107,18 @@ export class TouchControls {
     return controlPosition(this.settings.layout, id, this.scene.scale.width, this.scene.scale.height);
   }
 
+  get layout(): ControlLayout {
+    return this.settings.layout;
+  }
+
   private onUp(pointer: Phaser.Input.Pointer): void {
     const now = performance.now();
     if (this.left.pointer === pointer) this.left.release(now);
     if (this.right.pointer === pointer) this.right.release(now);
   }
 
-  private onGameOut(): void {
+  /** 別のアプリへ移ると指を離した通知が届かないことがあるので、ここで離す */
+  private releaseAll(): void {
     const now = performance.now();
     this.left.release(now);
     this.right.release(now);
@@ -163,6 +173,6 @@ export class TouchControls {
     input.off(Phaser.Input.Events.POINTER_DOWN, this.onDown, this);
     input.off(Phaser.Input.Events.POINTER_UP, this.onUp, this);
     input.off(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.onUp, this);
-    input.off(Phaser.Input.Events.GAME_OUT, this.onGameOut, this);
+    this.scene.game.events.off(Phaser.Core.Events.HIDDEN, this.releaseAll, this);
   }
 }

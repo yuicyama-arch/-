@@ -4,6 +4,8 @@ import { CONTROLS } from '../config/balance';
 export interface StickOptions {
   /** 指が可動半径を超えたらベースが追従する */
   followBase: boolean;
+  /** 大きさ(倍率)。可動半径にかかる */
+  size: number;
   /** 長押ししてから離しても、指を動かしていなければタップとして扱う */
   holdIsTap?: boolean;
 }
@@ -69,7 +71,8 @@ export class VirtualStick {
 
   release(now: number): void {
     if (!this.pointer) return;
-    this.tapped = this.looksLikeTap(now);
+    // OS に操作を横取りされた時は、タップとして撃たない
+    this.tapped = !this.pointer.wasCanceled && this.looksLikeTap(now);
     this.pointer = null;
     this.dirX = this.dirY = 0;
     this.magnitude = 0;
@@ -92,7 +95,7 @@ export class VirtualStick {
     let dx = px - this.baseX;
     let dy = py - this.baseY;
     let dist = Math.hypot(dx, dy);
-    const R = CONTROLS.stickRadius;
+    const R = CONTROLS.stickRadius * this.opts.size;
 
     if (dist > R) {
       if (this.opts.followBase) {
