@@ -344,6 +344,11 @@ export class RaidScene extends Phaser.Scene {
       this.tapFire.start(this.nearestTarget(), def.tapShots);
       this.rollTapError();
     }
+    if (c.aimRelease && this.player.alive && !this.raid.outcome) {
+      // 狙っていた向きへ1発。連射間隔を待っている間に向きが変わらないよう、ここで決める
+      this.player.facing = Math.atan2(c.aimY, c.aimX);
+      this.tapFire.start(null, 1);
+    }
 
     if (this.hitStopMs > 0) {
       this.hitStopMs -= delta;
@@ -384,19 +389,13 @@ export class RaidScene extends Phaser.Scene {
       this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
       return null;
     }
-    if (tapFire.active) {
-      tapFire.step(dt);
-      // 撃つ前に相手が倒れた。ためた分で別の方向へ撃たない
-      if (!tapFire.active) player.weapon.cancelCharge();
-    }
+    tapFire.step(dt);
     if (this.holdTarget) {
       this.aimAngle = this.leadAngle(this.holdTarget);
       this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
       return this.aimAngle;
     }
-    if (c.aimHold && !tapFire.active) return null;
-    // 狙って撃つ途中、ため切る前に離した弾も、狙っていた方向へ飛ばす
-    if (!tapFire.active) return player.weapon.charging ? this.aimAngle : null;
+    if (!tapFire.active) return null;
     const { target } = tapFire;
     this.aimAngle = target ? this.leadAngle(target) + this.tapError : player.facing;
     this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
@@ -563,7 +562,7 @@ export class RaidScene extends Phaser.Scene {
 
   private stepWeapon(dt: number, c: ControlState): void {
     const { weapon } = this.player;
-    const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.aimHold, moving: c.moveMag > 0 });
+    const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.aimHold || (c.aiming && weapon.def.chargeMs > 0), moving: c.moveMag > 0 });
     for (let i = 0; i < r.shots; i++) this.playerShoot(r.power);
     this.tapFire.onShots(r.shots);
     if (r.shots > 0) this.rollTapError();

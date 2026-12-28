@@ -17,12 +17,14 @@ export interface ControlState {
   aiming: boolean;
   aimX: number;
   aimY: number;
-  /** 右スティックを傾けている間 true(射撃トリガー) */
+  /** 右スティックを傾けている間 true(射撃トリガー)。ためが要る武器では常に false */
   firing: boolean;
   /** このフレームで右スティックがタップされた(オートエイム射撃) */
   aimTap: boolean;
   /** 右側に指を置いたまま動かしていない(離すと aimTap になる)。ためが要る武器の時だけ */
   aimHold: boolean;
+  /** 狙いをつけたまま指を離した。中心へ戻してから離した時は false(撃つのをやめられる)。ためが要る武器の時だけ */
+  aimRelease: boolean;
 }
 
 /**
@@ -47,6 +49,7 @@ export class TouchControls {
     firing: false,
     aimTap: false,
     aimHold: false,
+    aimRelease: false,
   };
 
   private keys?: {
@@ -60,7 +63,7 @@ export class TouchControls {
     d: Phaser.Input.Keyboard.Key;
   };
 
-  /** holdToCharge: 指を置いたまま動かさない間はため、離すとオートエイムで撃つ */
+  /** holdToCharge: 指を置いている間はため、離すと撃つ */
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly holdToCharge: boolean,
@@ -120,8 +123,8 @@ export class TouchControls {
   /** 別のアプリへ移ると指を離した通知が届かないことがあるので、ここで離す */
   private releaseAll(): void {
     const now = performance.now();
-    this.left.release(now);
-    this.right.release(now);
+    this.left.release(now, true);
+    this.right.release(now, true);
   }
 
   update(): void {
@@ -162,9 +165,10 @@ export class TouchControls {
       s.aimY = this.right.dirY;
     }
     // タップの指ぶれで、狙っていない方向へ撃たないようにする
-    s.firing = this.right.active && !maybeTap;
+    s.firing = !this.holdToCharge && this.right.active && !maybeTap;
     s.aimTap = this.right.consumeTap();
     s.aimHold = this.holdToCharge && maybeTap;
+    s.aimRelease = this.right.consumeTiltRelease() && this.holdToCharge;
     this.left.consumeTap();
   }
 

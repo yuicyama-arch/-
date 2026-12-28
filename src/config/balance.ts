@@ -219,7 +219,7 @@ export interface WeaponDef {
   tapLeads: boolean;
   /**
    * 移動中に最大威力を出すのに要る、ための時間(0 ならためない)。止まっていればためずに最大威力で撃てる。
-   * 狙って撃つ時は1発ごとに自動でため、オートエイムでは指を置いている間ためて、離すと撃つ
+   * 0 でない武器は、狙い撃ちでもオートエイムでも、指を置いている間ためて、離すと1発撃つ
    */
   chargeMs: number;
   /** 移動中に、ため切らずに撃った時の威力(倍率) */
@@ -258,7 +258,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pierces: false,
     tapShots: 4,
     tapLeads: true,
-    tapError: 4,
+    tapError: 3,
     chargeMs: 0,
     quickPower: 1,
     barrel: 24,
@@ -288,7 +288,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pierces: false,
     tapShots: 6,
     tapLeads: true,
-    tapError: 5,
+    tapError: 3.8,
     chargeMs: 0,
     quickPower: 1,
     barrel: 20,
@@ -318,7 +318,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pierces: false,
     tapShots: 1,
     tapLeads: true,
-    tapError: 3,
+    tapError: 2.3,
     chargeMs: 0,
     quickPower: 1,
     barrel: 25,
@@ -349,7 +349,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pierces: true,
     tapShots: 1,
     tapLeads: false,
-    tapError: 6,
+    tapError: 4.5,
     chargeMs: 200,
     quickPower: 0.75,
     barrel: 32,
