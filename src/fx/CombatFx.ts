@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import { FEEL } from '../config/balance';
 import type { Bullet } from '../logic/Bullets';
-import { TEX } from '../world/Textures';
+import { KILL_FX_TEX_SIZE, TEX } from '../world/Textures';
 
 const TINT = {
   hit: 0xffffff,
   kill: 0xff4b3a,
+  killFlash: 0xfff0c8,
+  killRing: 0xffb04a,
   wall: 0xd9c9a0,
   blood: 0xe2574a,
   playerTracer: 0xffe9a8,
@@ -57,6 +59,8 @@ export class CombatFx {
   private readonly muzzles: ImageRing;
   private readonly hitMarkers: ImageRing;
   private readonly killMarkers: ImageRing;
+  private readonly killFlashes: ImageRing;
+  private readonly killRings: ImageRing;
   private readonly texts: Phaser.GameObjects.Text[] = [];
   private nextText = 0;
   private readonly sparks: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -65,7 +69,6 @@ export class CombatFx {
   private readonly slashes: ImageRing;
   private readonly ring: Phaser.GameObjects.Arc;
   private readonly volleys = new WeakMap<object, VolleyPop>();
-  private shakePx = 0;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -76,6 +79,8 @@ export class CombatFx {
     this.slashes = new ImageRing(scene, layer, TEX.slash, 4, 12);
     this.hitMarkers = new ImageRing(scene, layer, TEX.hitMarker, 8, 20);
     this.killMarkers = new ImageRing(scene, layer, TEX.killMarker, 4, 21);
+    this.killFlashes = new ImageRing(scene, layer, TEX.killFlash, 4, 13);
+    this.killRings = new ImageRing(scene, layer, TEX.killRing, 4, 13);
     this.tracers = scene.add.graphics().setDepth(11);
     layer.add(this.tracers);
     this.ring = scene.add.circle(0, 0, 1).setStrokeStyle(5, 0xffb04a).setFillStyle().setDepth(3).setVisible(false);
@@ -176,6 +181,9 @@ export class CombatFx {
     this.marker(this.hitMarkers, x, y, TINT.kill, FEEL.killMarkerMs);
     this.damageText(target, volley, x, y, damage, true);
 
+    this.expand(this.killFlashes, x, y, TINT.killFlash, FEEL.killFlashSize, FEEL.killFlashMs);
+    this.expand(this.killRings, x, y, TINT.killRing, FEEL.killRingSize, FEEL.killRingMs);
+
     const skull = this.killMarkers.take(this.scene, x, y - 26).setScale(0.2);
     this.scene.tweens.chain({
       targets: skull,
@@ -221,14 +229,6 @@ export class CombatFx {
     this.popText(x, y - 26, '!', '#ff6a55', 1.4, 900);
   }
 
-  shake(s: { px: number; ms: number }): void {
-    const cam = this.scene.cameras.main;
-    // 弱い揺れ(キル)で強い揺れ(被弾)を打ち消さない
-    if (cam.shakeEffect.isRunning && s.px < this.shakePx) return;
-    this.shakePx = s.px;
-    cam.shake(s.ms, new Phaser.Math.Vector2(s.px / cam.width, s.px / cam.height), true);
-  }
-
   drawBullets(bullets: readonly Bullet[]): void {
     const g = this.tracers;
     g.clear();
@@ -253,6 +253,13 @@ export class CombatFx {
     const deg = Phaser.Math.RadToDeg(angle);
     e.setEmitterAngle({ min: deg - halfDeg, max: deg + halfDeg });
     e.emitParticleAt(x, y, count);
+  }
+
+  /** その場で広がりながら消える */
+  private expand(ring: ImageRing, x: number, y: number, tint: number, size: number, ms: number): void {
+    const scale = size / KILL_FX_TEX_SIZE;
+    const m = ring.take(this.scene, x, y).setTint(tint).setScale(scale * 0.35);
+    this.scene.tweens.add({ targets: m, scale, alpha: 0, duration: ms, ease: 'Quad.easeOut', onComplete: () => m.setVisible(false) });
   }
 
   private marker(ring: ImageRing, x: number, y: number, tint: number, ms: number): void {

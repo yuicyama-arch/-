@@ -268,7 +268,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadMs: 1500,
     reloadPerShell: false,
     range: 380,
-    bulletSpeed: 1700,
+    bulletSpeed: 2500,
     spreadMin: 4,
     spreadMax: 12,
     spreadPerShot: 0.8,
@@ -614,10 +614,11 @@ export const FEEL = {
   /** キル時に時間を止める長さ */
   hitStopKillMs: 40,
 
-  /** 画面揺れ: 強さ(px)と長さ */
-  shakeKill: { px: 5, ms: 130 },
-  shakeHurt: { px: 9, ms: 190 },
-  shakeDeath: { px: 14, ms: 420 },
+  /** 倒した場所で弾ける光と、広がる輪(大きさは直径px)。画面は酔うので揺らさない */
+  killFlashSize: 110,
+  killFlashMs: 130,
+  killRingSize: 150,
+  killRingMs: 300,
 
   /** 自機の銃の跳ねが戻る速さ(1秒で e^-x) */
   gunKickDecay: 22,
@@ -651,7 +652,7 @@ export const FEEL = {
   /** 粒子の数 */
   wallSparks: 5,
   bloodSparks: 5,
-  killSparks: 18,
+  killSparks: 26,
 
   /** 被弾時の赤い縁 */
   hurtFlashAlpha: 0.45,

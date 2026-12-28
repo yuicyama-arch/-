@@ -212,7 +212,7 @@ export class RaidScene extends Phaser.Scene {
     cam.startFollow(this.player, true, CAMERA.lerp, CAMERA.lerp);
     cam.setRoundPixels(true);
 
-    // UI は別カメラに映す。同じカメラだと画面揺れでスティックまで揺れてしまう
+    // UI は別カメラに映す。同じカメラだと、画面が自機を追う動きにスティックまでつられてしまう
     const uiCam = this.cameras.add(0, 0, this.scale.width, this.scale.height);
     this.uiLayer.cameraFilter |= cam.id;
     this.worldLayer.cameraFilter |= uiCam.id;
@@ -702,7 +702,6 @@ export class RaidScene extends Phaser.Scene {
     this.enemies = this.enemies.filter((o) => o !== e);
     this.targets = [this.player, ...this.enemies];
     this.fx.enemyKilled(e, b.volley, x, y, b.dx, b.dy, damage);
-    this.fx.shake(FEEL.shakeKill);
     this.hud.setCounter('kills', this.raid.kills);
     this.loot.scatter(e.x, e.y, rollLoot(e.kind, this.player.weapon.def.magazine, this.plan.scrap, Math.random));
     playSfx(this, 'kill');
@@ -719,11 +718,7 @@ export class RaidScene extends Phaser.Scene {
     this.fx.playerHit(x, y, dx, dy);
     this.hud.flashHurt();
     playSfx(this, 'hurt');
-    if (this.player.alive) {
-      this.fx.shake(FEEL.shakeHurt);
-      return;
-    }
-    this.fx.shake(FEEL.shakeDeath);
+    if (this.player.alive) return;
     this.player.die();
     this.endRaid('dead', PLAYER.deathDelayMs);
   }

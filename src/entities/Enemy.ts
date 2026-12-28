@@ -81,7 +81,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
   die(dx: number, dy: number): void {
     this.body.stop();
     this.body.enable = false;
-    this.setDepth(7).setTint(0x9a6a64);
+    // 時間が止まっている間は白く光らせ、吹き飛び始めたら暗くする
+    this.setDepth(7).setTintFill(0xffffff);
     // 壁の中まで飛んでいかないよう、手前で止める
     const endScale = 0.7;
     const free = this.map.raycastWall(this.x, this.y, dx, dy, FEEL.corpseDistance + this.def.radius);
@@ -90,6 +91,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     this.scene.tweens.add({
       targets: this,
       delay: FEEL.hitStopKillMs,
+      onStart: () => this.setTint(0x9a6a64),
       x: this.x + dx * distance,
       y: this.y + dy * distance,
       angle: this.angle + (Math.random() < 0.5 ? -1 : 1) * FEEL.corpseSpin,
