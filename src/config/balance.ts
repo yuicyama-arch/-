@@ -490,6 +490,32 @@ export const GRUNT = {
   strafeMinMs: 700,
   strafeMaxMs: 1500,
   strafeWeight: 0.6,
+
+  /** 先読み(skills.lead): 弾が届くまでに動く分を、1発ごとにこの割合の間で見越す。1 で、まっすぐ動き続ける相手に当たる */
+  leadMin: 0,
+  leadMax: 0.8,
+  /** 相手の速さをこの時間でならして読む。細かく左右に避ける相手を先読みしすぎて外すのを防ぐ */
+  leadSmoothMs: 250,
+
+  /** 回り込み(skills.flank): 相手との距離(px)をこの範囲に保ち、1回にこの角度(度)ずつ周りを進む。速さは px/s */
+  flankNear: 280,
+  flankFar: 380,
+  flankStep: 40,
+  flankSpeed: 250,
+  /** 仲間とこの角度(度)以上離れたら、回り込みを終えて撃ち合う */
+  flankDoneAngle: 75,
+  /** 目指す場所を選び直す間隔 */
+  flankRetargetMs: 700,
+  /** 1回の交戦で回り込みに使う時間の上限。長く歩くほど、撃つ敵が減って楽になってしまう */
+  flankMaxMs: 2500,
+
+  /** 壁に隠れる(skills.cover): 連射の後に、近くの隠れ場所を探す範囲(タイル)と、移動の速さ(px/s) */
+  coverTiles: 2,
+  coverSpeed: 165,
+  /** 隠れに行ってから出てくるまで。長いと待たされてテンポが崩れる */
+  coverMs: 700,
+  /** 壁から出て撃つまでの、最低限の間 */
+  peekMs: 400,
 } as const;
 
 /** ラッシャー: 突進して殴る */
@@ -505,6 +531,11 @@ export const RUSHER = {
   hitSlack: 14,
   /** 殴った後に立ち止まる時間。反撃の隙 */
   recoverMs: 750,
+
+  /** 左右に振れて近づく(skills.weave): 振れる角度(度)と1往復の時間。この距離(px)より近ければまっすぐ来る */
+  weaveAngle: 42,
+  weaveMs: 800,
+  weaveUntil: 110,
 } as const;
 
 /** マークスマン: 予告線を出してから狙撃する */
@@ -522,12 +553,23 @@ export const MARKSMAN = {
   holdUnseenMs: 350,
   /** この距離(px)より近づかれたら下がる */
   keepMin: 240,
+
+  /** 撃つたびに移る(skills.relocate): 持ち場から離れる上限と、1回に動く最低限の距離(px)、速さ(px/s) */
+  relocateRadius: 180,
+  relocateMin: 70,
+  relocateSpeed: 200,
 } as const;
 
 // ---------------------------------------------------------------------------
 // 1ランごとの配置(候補地は src/data/map01.json)
 // ---------------------------------------------------------------------------
 export type SpotArea = 'center' | 'outer' | 'sniper';
+
+/**
+ * 敵が覚える動き。lead: 動く先を読んで撃つ / flank: 1体が回り込み、居場所を伝え合う /
+ * cover: 撃つ合間に壁へ隠れる / weave: 左右に振れて突進する / relocate: 撃つたびに場所を変える
+ */
+export type EnemySkill = 'lead' | 'flank' | 'cover' | 'weave' | 'relocate';
 
 /** 敵1体と、その敵が出始めるレベル。以降のレベルには必ず出る */
 export type EnemyEntry = readonly [kind: EnemyKind, fromLevel: number];
@@ -537,7 +579,9 @@ export const LEVELS: {
   readonly max: number;
   readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
   readonly wave: readonly EnemyEntry[];
-  readonly atMax: { readonly damage: number; readonly reaction: number; readonly interval: number };
+  readonly skills: Readonly<Record<EnemySkill, number>>;
+  readonly curve: number;
+  readonly atMax: { readonly reaction: number; readonly interval: number };
   readonly scrap: { readonly baseUntil: number; readonly perLevel: number };
   readonly fromOldRuns: readonly { readonly runs: number; readonly level: number }[];
 } = {
@@ -558,18 +602,19 @@ export const LEVELS: {
   ],
   /** 脱出を始めた時に1回だけ湧く増援 */
   wave: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26], ['rusher', 30]],
+  /** 動きを覚えるレベル。以降のレベルでは必ず使う */
+  skills: { lead: 5, flank: 10, cover: 15, weave: 20, relocate: 25 },
   /**
-   * 最高レベルでの倍率。レベル1の 1倍から、1レベルごとに均等に変わる。
-   * 体力は変えない(武器を強化した分だけ早く倒せるように)。
+   * 最高レベルでの倍率。レベル1の 1倍から、レベルごとに変わる。curve が 1 なら均等で、小さいほど早いレベルから効く。
+   * 体力は変えない(武器を強化した分だけ早く倒せるように)。ダメージも変えず、代わりに動きを賢くする(skills)。
    * 避けるための合図(狙撃の予告線、殴る前の振りかぶり)と弾速も変えない
    */
+  curve: 0.7,
   atMax: {
-    /** 敵の攻撃のダメージ */
-    damage: 1.35,
     /** 発見してから交戦に入るまでの時間 */
     reaction: 0.6,
     /** 攻撃と攻撃の間の時間 */
-    interval: 0.7,
+    interval: 0.5,
   },
   /** 箱と敵から出るスクラップの倍率。baseUntil のレベルまでは 1倍で、その先は1レベルごとに perLevel ずつ増える */
   scrap: { baseUntil: 4, perLevel: 0.1 },
