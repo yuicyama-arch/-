@@ -82,9 +82,7 @@ export const CONTROLS = {
 export const CAMERA = {
   /** 追従の補間係数(0〜1、大きいほど機敏) */
   lerp: 0.14,
-  /** 照準方向へカメラを先行させる距離(px) */
-  aimLead: 48,
-  /** 移動方向へカメラを先行させる距離(px) */
+  /** 移動方向へカメラを先行させる距離(px)。照準では動かさない(狙っている間に画面が動くと狙いにくい) */
   moveLead: 24,
   /** マップの外をここまで映す(px)。端にいても自機が親指の下に隠れないようにする */
   overscrollX: 260,
@@ -224,9 +222,8 @@ export interface WeaponDef {
   tapError: number;
   /** 銃口までの距離(px、自機の中心から)。見た目の銃の長さと弾道の描き始め */
   barrel: number;
-  /** 発砲時の銃の跳ね(px)と画面揺れ */
+  /** 発砲時の銃の跳ね(px) */
   kick: number;
-  shake: { readonly px: number; readonly ms: number };
   /** 発砲炎の大きさ(倍率) */
   flash: number;
 }
@@ -257,7 +254,6 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     quickPower: 1,
     barrel: 24,
     kick: 4,
-    shake: { px: 1.4, ms: 60 },
     flash: 1,
   },
   smg_hornet: {
@@ -285,7 +281,6 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     quickPower: 1,
     barrel: 20,
     kick: 3,
-    shake: { px: 1.1, ms: 50 },
     flash: 0.85,
   },
   sg_bulldog: {
@@ -313,15 +308,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     quickPower: 1,
     barrel: 25,
     kick: 9,
-    shake: { px: 5, ms: 120 },
     flash: 1.7,
   },
   dmr_heron: {
     id: 'dmr_heron',
     name: 'DMR ヘロン',
-    damage: 45,
+    damage: 50,
     // 最大レベルで初めて、ラッシャー(HP 60)を1発で倒せる
-    damagePerLevel: 0.04,
+    damagePerLevel: 0.023,
     pellets: 1,
     fireRate: 1.5,
     magazine: 10,
@@ -342,7 +336,6 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     quickPower: 0.75,
     barrel: 32,
     kick: 8,
-    shake: { px: 4, ms: 110 },
     flash: 1.45,
   },
 };

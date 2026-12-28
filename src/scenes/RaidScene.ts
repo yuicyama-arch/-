@@ -382,10 +382,7 @@ export class RaidScene extends Phaser.Scene {
     const { tapFire, player } = this;
     this.holdTarget = c.aimHold && !tapFire.active ? this.nearestTarget() : null;
     if (c.aiming) {
-      if (tapFire.active) {
-        tapFire.end();
-        player.weapon.cancelCharge();
-      }
+      tapFire.end();
       this.aimAngle = Math.atan2(c.aimY, c.aimX);
       this.aimLineHideAt = time + CONTROLS.aimLineLingerMs;
       return null;
@@ -557,7 +554,7 @@ export class RaidScene extends Phaser.Scene {
 
   private stepWeapon(dt: number, c: ControlState): void {
     const { weapon } = this.player;
-    const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.aimHold || (c.aiming && weapon.def.chargeMs > 0), moving: c.moveMag > 0 });
+    const r = weapon.step(dt, { firing: c.firing, autoFire: this.tapFire.active, holding: c.charging, moving: c.moveMag > 0 });
     for (let i = 0; i < r.shots; i++) this.playerShoot(r.power);
     if (r.shots > 0) this.tapFire.end();
 
@@ -600,7 +597,6 @@ export class RaidScene extends Phaser.Scene {
     weapon.recoil();
     p.onFired();
     this.fx.shot(p.x, p.y, p.facing, { barrel: def.barrel, flash: def.flash, casing: true });
-    this.fx.shake(def.shake);
     playSfx(this, SHOT_SFX[def.id]);
 
     if (def.noiseRange > 0) {
@@ -757,15 +753,8 @@ export class RaidScene extends Phaser.Scene {
   /** 照準・移動方向に少しカメラを先行させて見通しを良くする */
   private updateCameraLead(c: ControlState): void {
     const cam = this.cameras.main;
-    let ox = 0;
-    let oy = 0;
-    if (c.aiming) {
-      ox += c.aimX * CAMERA.aimLead;
-      oy += c.aimY * CAMERA.aimLead;
-    }
-    ox += c.moveX * c.moveMag * CAMERA.moveLead;
-    oy += c.moveY * c.moveMag * CAMERA.moveLead;
-    cam.setFollowOffset(-ox, -oy);
+    const lead = c.moveMag * CAMERA.moveLead;
+    cam.setFollowOffset(-c.moveX * lead, -c.moveY * lead);
   }
 
   private drawOverlays(time: number): void {
