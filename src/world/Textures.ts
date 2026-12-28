@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ENEMIES, PLAYER, WORLD, type WeaponId } from '../config/balance';
+import { ENEMIES, PLAYER, RIGS, WEAPONS, WORLD, type WeaponId } from '../config/balance';
 import { bakeTexture, bakeTiles } from './bake';
 
 /**
@@ -12,6 +12,10 @@ export const TEX = {
   grunt: 'grunt',
   rusher: 'rusher',
   marksman: 'marksman',
+  playerArm: 'player_arm',
+  gruntArm: 'grunt_arm',
+  rusherArm: 'rusher_arm',
+  marksmanArm: 'marksman_arm',
   slash: 'fx_slash',
   muzzle: 'fx_muzzle',
   spark: 'fx_spark',
@@ -37,7 +41,7 @@ export const KILL_FX_TEX_SIZE = 128;
 /** スティックの土台の画像の半径(px)。拡大率の計算に使う */
 export const STICK_BASE_RADIUS = 78;
 
-/** 自機が持つ銃(右向き。右端が銃口) */
+/** 自機が持つ銃(右向きの横から見た姿。右端が銃口、上下の中央が銃身) */
 export const GUN_TEX: Record<WeaponId, string> = {
   ar_rhino: 'gun_ar',
   smg_hornet: 'gun_smg',
@@ -91,20 +95,29 @@ export function generateTextures(scene: Phaser.Scene): void {
   bakeTiles(g, TEX.tiles, 4, ts);
   g.clear();
 
-  // --- プレイヤー(右向き基準。先端の三角で向きが分かる) ---
-  const pr = PLAYER.radius;
-  const size = pr * 2 + 8;
-  const c = size / 2;
-  g.fillStyle(0x0f1216, 0.6);
-  g.fillCircle(c + 1, c + 2, pr + 1);
-  g.fillStyle(0xf2b532);
-  g.fillCircle(c, c, pr);
-  g.fillStyle(0x1b1f26);
-  g.fillTriangle(c + pr + 3, c, c + 2, c - 7, c + 2, c + 7);
-  g.fillStyle(0xffe08a);
-  g.fillCircle(c - 3, c - 3, pr * 0.35);
-  bakeTexture(g, TEX.player, size, size);
-  g.clear();
+  // --- キャラの体と腕。スキンの画像が読めなかった時の代わり ---
+  const body = (key: string, r: number, fill: number, dark: number) => {
+    const c = r + 4;
+    g.fillStyle(0x0f1216, 0.6).fillCircle(c + 1, c + 2, r + 1);
+    g.fillStyle(fill).fillCircle(c, c, r);
+    g.fillStyle(dark).fillCircle(c, c, r * 0.55);
+    bakeTexture(g, key, c * 2, c * 2);
+    g.clear();
+  };
+  // 画像の中心が肩。右へ length だけ伸ばす
+  const arm = (key: string, length: number, thick: number, y: number, fill: number) => {
+    g.fillStyle(fill).fillRect(length, 20 + y - thick / 2, length, thick);
+    bakeTexture(g, key, length * 2, 40);
+    g.clear();
+  };
+  body(TEX.player, PLAYER.radius, 0xf2b532, 0xffe08a);
+  arm(TEX.playerArm, 20, 5, 0, 0xf2b532);
+  body(TEX.grunt, ENEMIES.grunt.radius, 0xd2503f, 0x7d2a22);
+  arm(TEX.gruntArm, RIGS.grunt.muzzle.x, 5, RIGS.grunt.muzzle.y, 0x14171c);
+  body(TEX.rusher, ENEMIES.rusher.radius, 0xe8842c, 0x8a4410);
+  arm(TEX.rusherArm, 34, 9, 0, 0xf4e3b8);
+  body(TEX.marksman, ENEMIES.marksman.radius, 0xa45be0, 0x4f2375);
+  arm(TEX.marksmanArm, RIGS.marksman.muzzle.x, 4, RIGS.marksman.muzzle.y, 0x14171c);
 
   // --- キルの光(中心ほど明るい)と輪 ---
   const kc = KILL_FX_TEX_SIZE / 2;
@@ -115,67 +128,55 @@ export function generateTextures(scene: Phaser.Scene): void {
   bakeTexture(g, TEX.killRing, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
   g.clear();
 
-  // --- 自機の銃(本体と別にして反動で動かす) ---
-  const gun = (id: WeaponId, w: number, h: number, body: () => void) => {
-    g.fillStyle(0x14171c);
+  // --- 自機の銃(横から見た姿。体と腕の絵に合わせて黒い縁を付ける) ---
+  const part = (color: number, light: number, x: number, y: number, w: number, h: number) => {
+    g.fillStyle(0x0b0d10).fillRect(x - 0.8, y - 0.8, w + 1.6, h + 1.6);
+    g.fillStyle(color).fillRect(x, y, w, h);
+    g.fillStyle(light).fillRect(x, y, w, Math.min(1.2, h / 3));
+  };
+  const steel = (x: number, y: number, w: number, h: number) => part(0x353b45, 0x67707d, x, y, w, h);
+  const wood = (x: number, y: number, w: number, h: number) => part(0x8a5630, 0xc08349, x, y, w, h);
+  const gun = (id: WeaponId, body: () => void) => {
     body();
-    bakeTexture(g, GUN_TEX[id], w, h);
+    bakeTexture(g, GUN_TEX[id], WEAPONS[id].barrel - 5, 24, 2);
     g.clear();
   };
-  gun('ar_rhino', 44, 18, () => {
-    g.fillRect(0, 6, 30, 6).fillRect(30, 8, 14, 2);
-    g.fillStyle(0x8a94a3).fillRect(2, 7, 26, 2);
+  gun('ar_rhino', () => {
+    steel(1, 10, 12, 5);
+    steel(12, 9, 20, 6);
+    steel(20, 15, 4, 7);
+    steel(32, 11, 18, 2.5);
   });
-  gun('smg_hornet', 32, 14, () => {
-    g.fillRect(0, 4, 24, 7).fillRect(24, 5, 8, 4).fillRect(10, 10, 5, 4);
-    g.fillStyle(0x4b535e).fillRect(1, 5, 22, 2).fillRect(25, 6, 7, 1);
-    g.fillStyle(0x5fc7c0).fillRect(4, 8, 12, 1.5);
+  gun('smg_hornet', () => {
+    steel(1, 11, 10, 2.5);
+    steel(1, 10, 2.5, 7);
+    steel(15, 14, 3, 5);
+    steel(20, 14, 4, 8.5);
+    steel(28, 10.8, 12, 2.4);
+    steel(10, 8.5, 19, 6.5);
+    g.fillStyle(0x5fc7c0).fillRect(12, 11.5, 14, 1.4);
   });
-  gun('sg_bulldog', 40, 14, () => {
-    g.fillRect(0, 3, 16, 8).fillRect(14, 4, 26, 6);
-    g.fillStyle(0x8a5630).fillRect(1, 4, 9, 6).fillRect(18, 3, 11, 8);
-    g.fillStyle(0xb0703a).fillRect(1, 4, 9, 2).fillRect(18, 3, 11, 2);
-    g.fillStyle(0x6b7480).fillRect(30, 5, 10, 1.5).fillRect(30, 7.5, 10, 1);
+  gun('sg_bulldog', () => {
+    wood(1, 11, 11, 5);
+    steel(15, 14, 3, 5);
+    steel(24, 13, 19, 2.4);
+    steel(24, 10, 24.2, 2.6);
+    steel(11, 9, 14, 6.5);
+    wood(27, 12, 11, 4.4);
   });
-  gun('dmr_heron', 54, 14, () => {
-    g.fillRect(0, 4, 28, 7).fillRect(28, 6, 22, 3).fillRect(48, 5, 6, 5).fillRect(6, 1, 14, 4);
-    g.fillStyle(0x4b535e).fillRect(1, 5, 26, 2).fillRect(28, 6, 20, 1);
-    g.fillStyle(0x7ab8ff).fillRect(18, 1.5, 2, 3);
+  gun('dmr_heron', () => {
+    steel(1, 10, 13, 6);
+    steel(15, 14, 3, 5);
+    steel(23, 14, 5, 5);
+    steel(18, 7, 2, 3);
+    steel(27, 7, 2, 3);
+    steel(46, 11, 11, 2.2);
+    steel(55, 10, 5.2, 4);
+    steel(32, 9.8, 15, 4.6);
+    steel(13, 9, 20, 6);
+    steel(15, 3.5, 17, 4);
+    g.fillStyle(0x7ab8ff).fillRect(30.5, 3.8, 1.5, 3.4);
   });
-
-  // --- 敵(右向き)。色だけでなく輪郭でも見分けられるようにする ---
-  // グラント: 丸い体に短い銃
-  const gr = ENEMIES.grunt.radius;
-  const gc = gr + 10;
-  g.fillStyle(0x0f1216, 0.6).fillCircle(gc + 1, gc + 2, gr + 1);
-  g.fillStyle(0x14171c).fillRect(gc + 4, gc + 2, gr + 5, 5);
-  g.fillStyle(0xd2503f).fillCircle(gc, gc, gr);
-  g.fillStyle(0x7d2a22).fillCircle(gc, gc, gr * 0.55);
-  g.fillStyle(0xffd0c4).fillRect(gc + 5, gc - 5, 4, 10);
-  bakeTexture(g, TEX.grunt, gc * 2, gc * 2);
-  g.clear();
-  // ラッシャー: 前へ突き出た角
-  const rr = ENEMIES.rusher.radius;
-  const rc = rr + 12;
-  g.fillStyle(0x0f1216, 0.6).fillCircle(rc + 1, rc + 2, rr + 1);
-  g.fillStyle(0xf4e3b8);
-  g.fillTriangle(rc + 4, rc - 15, rc + 13, rc - 7, rc + rr + 11, rc - 13);
-  g.fillTriangle(rc + 4, rc + 15, rc + 13, rc + 7, rc + rr + 11, rc + 13);
-  g.fillStyle(0xe8842c).fillCircle(rc, rc, rr);
-  g.fillStyle(0x8a4410).fillCircle(rc - 2, rc, rr * 0.55);
-  g.fillStyle(0xfff0d0).fillRect(rc + 7, rc - 7, 4, 4).fillRect(rc + 7, rc + 3, 4, 4);
-  bakeTexture(g, TEX.rusher, rc * 2, rc * 2);
-  g.clear();
-  // マークスマン: 細身で長い銃
-  const mr = ENEMIES.marksman.radius;
-  const mc = mr + 20;
-  g.fillStyle(0x0f1216, 0.6).fillCircle(mc + 1, mc + 2, mr + 1);
-  g.fillStyle(0x14171c).fillRect(mc, mc + 1, mr + 19, 4);
-  g.fillStyle(0xa45be0).fillCircle(mc, mc, mr);
-  g.fillStyle(0x4f2375).fillCircle(mc, mc, mr * 0.55);
-  g.fillStyle(0xff5a4a).fillCircle(mc + 7, mc, 3);
-  bakeTexture(g, TEX.marksman, mc * 2, mc * 2);
-  g.clear();
 
   // --- 近接攻撃の跡(右向きの弧) ---
   g.lineStyle(7, 0xffffff, 0.9);

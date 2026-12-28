@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
-import { FEEL, PLAYER, STEALTH, type WeaponDef } from '../config/balance';
+import { FEEL, PLAYER, RIGS, STEALTH, type WeaponDef } from '../config/balance';
 import type { ControlState } from '../input/TouchControls';
 import type { BulletTarget } from '../logic/Bullets';
 import { Weapon } from '../logic/Weapon';
 import { GUN_TEX, TEX } from '../world/Textures';
+import { Rig } from './Rig';
 
 /**
  * プレイヤー。移動・向き・体力・茂みステルスを扱う。
@@ -22,7 +23,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   inBush = false;
   hp: number = PLAYER.hp;
 
-  private readonly gun: Phaser.GameObjects.Image;
+  readonly rig: Rig;
   private kick = 0;
   /** 最後に撃った・撃たれてからの時間 */
   private calmMs = 0;
@@ -40,8 +41,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     this.body.setCollideWorldBounds(true);
     this.setDepth(10);
 
-    this.gun = scene.add.image(x, y, GUN_TEX[weapon.id]).setOrigin(1, 0.5).setDepth(10.5);
-    layer.add(this.gun);
+    const gun = scene.add.image(x, y, GUN_TEX[weapon.id]).setOrigin(1, 0.5).setDepth(10.4);
+    const arm = scene.add.image(x, y, TEX.playerArm).setDepth(10.5);
+    layer.add([gun, arm]);
+    this.rig = new Rig(this, arm, RIGS.player.shoulder, { x: weapon.barrel, y: RIGS.player.muzzleY }, gun);
   }
 
   get alive(): boolean {
@@ -65,11 +68,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     } else if (c.moveMag > 0) {
       this.facing = Math.atan2(c.moveY, c.moveX);
     }
-    this.setRotation(this.facing);
   }
 
-  /** 時間経過による回復・反動の戻り */
+  /** 時間経過による回復・反動の戻り・歩く揺れ */
   tick(dtMs: number): void {
+    this.rig.walk(this.body.velocity.length(), dtMs);
     this.calmMs += dtMs;
     this.revealMs -= dtMs;
     this.kick *= Math.exp((-FEEL.gunKickDecay * dtMs) / 1000);
@@ -91,18 +94,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   die(): void {
     this.body.stop();
     this.body.enable = false;
-    this.setVisible(false);
-    this.gun.setVisible(false);
+    for (const p of this.rig.parts) p.setVisible(false);
   }
 
-  /** 物理の移動が反映された後に呼び、銃を本体に追従させる。room は、壁に入らずに銃を伸ばせる長さ */
-  syncGun(room: number): void {
-    const { barrel } = this.weapon.def;
-    const d = Math.max(room, barrel - FEEL.gunPullMax) - this.kick;
-    this.gun
-      .setPosition(this.x + Math.cos(this.facing) * d, this.y + Math.sin(this.facing) * d)
-      .setRotation(this.facing)
-      .setAlpha(this.alpha);
+  /** 物理の移動が反映された後に呼び、腕と銃を本体に追従させる。room は、壁に入らずに銃を伸ばせる長さ */
+  syncRig(room: number): void {
+    const pull = Phaser.Math.Clamp(this.rig.reach(this.facing) - room, 0, FEEL.gunPullMax);
+    this.rig.pose(this.facing, { back: this.kick + pull });
   }
 
   /** 茂み判定の結果を受け取り、透明度を切り替える */

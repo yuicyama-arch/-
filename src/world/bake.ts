@@ -2,8 +2,8 @@ import Phaser from 'phaser';
 import { SOUND } from '../config/balance';
 import { TEX_SCALE } from '../ui/view';
 
-/** スキン画像の細かさ。画像の 4 画素が、ゲーム内の 1px になる */
-const SKIN_PX = 4;
+/** スキン画像の細かさ。画像の 6 画素が、ゲーム内の 1px になる */
+const SKIN_PX = 6;
 /** タイルの周りに、同じ色を広げておく幅(画素)。隣のタイルの色が継ぎ目ににじむのを防ぐ */
 const TILE_PAD = 2;
 
@@ -18,23 +18,27 @@ export function loadSkins(scene: Phaser.Scene): void {
   for (const { key, url } of SKINS) scene.load.image(rawKey(key), url, { responseType: 'blob', timeout: SOUND.loadTimeoutMs });
 }
 
-/** 図形を、画面の細かさに合わせて画像にする。w と h はゲーム内での大きさ。スキンが読めていればそちらを使う */
-export function bakeTexture(g: Phaser.GameObjects.Graphics, key: string, w: number, h: number): void {
+/**
+ * 図形を、画面の細かさに合わせて画像にする。w と h はゲーム内での大きさ。スキンが読めていればそちらを使う。
+ * 武器選択のように拡大して見せるものは、detail でその分だけ細かくしておく
+ */
+export function bakeTexture(g: Phaser.GameObjects.Graphics, key: string, w: number, h: number, detail = 1): void {
   const { textures } = g.scene;
+  const scale = TEX_SCALE * detail;
   if (textures.exists(rawKey(key))) {
-    bakeSkin(textures, key);
+    bakeSkin(textures, key, scale);
     return;
   }
-  g.setScale(TEX_SCALE).generateTexture(key, w * TEX_SCALE, h * TEX_SCALE).setScale(1);
+  g.setScale(scale).generateTexture(key, w * scale, h * scale).setScale(1);
   setGameSize(textures.get(key), w, h);
 }
 
 /** 縮小のちらつきが出ないよう、画面に出る大きさまで先に縮めておく */
-function bakeSkin(textures: Phaser.Textures.TextureManager, key: string): void {
+function bakeSkin(textures: Phaser.Textures.TextureManager, key: string, scale: number): void {
   const image = textures.get(rawKey(key)).getSourceImage() as HTMLImageElement;
   const w = image.width / SKIN_PX;
   const h = image.height / SKIN_PX;
-  const baked = textures.createCanvas(key, w * TEX_SCALE, h * TEX_SCALE);
+  const baked = textures.createCanvas(key, w * scale, h * scale);
   if (!baked) return;
   const ctx = baked.getContext();
   ctx.imageSmoothingQuality = 'high';

@@ -569,7 +569,7 @@ export class RaidScene extends Phaser.Scene {
     const p = this.player;
     const { weapon } = p;
     const { def } = weapon;
-    const barrel = this.muzzle(p.x, p.y, p.facing, def.barrel);
+    const barrel = this.muzzle(p.x, p.y, p.facing, p.rig.reach(p.facing));
     this.volley++;
     for (let i = 0; i < def.pellets; i++) {
       const angle = p.facing + weapon.aimOffset(i, Math.random);
@@ -644,7 +644,7 @@ export class RaidScene extends Phaser.Scene {
   private enemyShoot(e: Enemy, angle: number): void {
     const sniper = e.kind === 'marksman';
     const gun = sniper ? MARKSMAN : GRUNT;
-    const barrel = this.muzzle(e.x, e.y, angle, sniper ? BULLET.marksmanBarrel : BULLET.gruntBarrel);
+    const barrel = this.muzzle(e.x, e.y, angle, e.rig.reach(angle));
     this.bullets.spawn({
       team: 'enemy',
       x: e.x,
@@ -745,8 +745,9 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private drawOverlays(time: number): void {
-    const { x, y, facing, weapon } = this.player;
-    this.player.syncGun(this.muzzle(x, y, facing, weapon.def.barrel));
+    const { x, y, facing, rig } = this.player;
+    this.player.syncRig(this.muzzle(x, y, facing, rig.reach(facing)));
+    for (const e of this.enemies) e.syncRig();
     this.drawAimLine(time);
     this.drawLasers(time);
     this.drawZone(time);
@@ -769,8 +770,9 @@ export class RaidScene extends Phaser.Scene {
     g.clear();
     if (time > this.aimLineHideAt || !this.player.alive) return;
 
-    const { x, y, weapon } = this.player;
+    const { x, y, weapon, rig } = this.player;
     const { aimAngle } = this;
+    const barrel = rig.reach(aimAngle);
     const hit = this.map.raycastWall(x, y, Math.cos(aimAngle), Math.sin(aimAngle), CONTROLS.aimLineLength);
 
     // 反動で広がった拡散の幅。連射で開き、離すと閉じる
@@ -780,11 +782,13 @@ export class RaidScene extends Phaser.Scene {
       const dx = Math.cos(a);
       const dy = Math.sin(a);
       const end = this.map.raycastWall(x, y, dx, dy, CONTROLS.aimLineLength);
-      const from = Math.min(weapon.def.barrel, Math.hypot(end.x - x, end.y - y));
+      const from = Math.min(barrel, Math.hypot(end.x - x, end.y - y));
       g.lineBetween(x + dx * from, y + dy * from, end.x, end.y);
     }
 
-    g.lineStyle(2, 0xffffff, 0.9).lineBetween(x, y, hit.x, hit.y);
+    // 体の上に線が重ならないよう、銃口から描く
+    const start = Math.min(barrel, Math.hypot(hit.x - x, hit.y - y));
+    g.lineStyle(2, 0xffffff, 0.9).lineBetween(x + Math.cos(aimAngle) * start, y + Math.sin(aimAngle) * start, hit.x, hit.y);
     if (hit.hit) g.fillStyle(0xffffff, 0.9).fillCircle(hit.x, hit.y, 3);
 
     // タップ射撃で狙っている相手
@@ -802,7 +806,8 @@ export class RaidScene extends Phaser.Scene {
       const end = this.map.raycastWall(e.x, e.y, Math.cos(laser.angle), Math.sin(laser.angle), MARKSMAN.range);
       const blink = laser.locked && Math.floor(time / 45) % 2 === 0;
       g.lineStyle(1.5 + laser.progress * 2.5, blink ? 0xffffff : 0xff3b30, 0.35 + laser.progress * 0.6);
-      g.lineBetween(e.x, e.y, end.x, end.y);
+      const from = Math.min(e.rig.reach(laser.angle), Math.hypot(end.x - e.x, end.y - e.y));
+      g.lineBetween(e.x + Math.cos(laser.angle) * from, e.y + Math.sin(laser.angle) * from, end.x, end.y);
     }
   }
 
@@ -823,7 +828,7 @@ export class RaidScene extends Phaser.Scene {
     for (const e of this.enemies) {
       if (e.hp >= e.def.hp) continue;
       const x = e.x - 16;
-      const y = e.y - e.def.radius - 12;
+      const y = e.y - FEEL.overhead;
       g.fillStyle(0x000000, 0.6).fillRect(x - 1, y - 1, 34, 6);
       g.fillStyle(0xff6a55).fillRect(x, y, 32 * (e.hp / e.def.hp), 4);
     }

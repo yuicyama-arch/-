@@ -237,7 +237,7 @@ export interface WeaponDef {
   quickPower: number;
   /** オートエイムのぶれ(度、±)。角度なので、遠い敵ほど外れやすくなる */
   tapError: number;
-  /** 銃口までの距離(px、自機の中心から)。見た目の銃の長さと弾道の描き始め */
+  /** 肩から銃口までの距離(px)。見た目の銃の長さと弾道の描き始め */
   barrel: number;
   /** 発砲時の銃の跳ね(px) */
   kick: number;
@@ -270,7 +270,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 6,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 57,
+    barrel: 56,
     kick: 4,
     flash: 1,
   },
@@ -326,7 +326,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 5,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 52,
+    barrel: 54,
     kick: 9,
     flash: 1.7,
   },
@@ -390,15 +390,23 @@ export const BULLET = {
   playerTracer: 46,
   enemyTracer: 16,
   sniperTracer: 110,
-  /** 敵の銃口までの距離(px、敵の中心から)。見た目の銃の長さに合わせる */
-  gruntBarrel: 42,
-  marksmanBarrel: 32,
 } as const;
 
 // ---------------------------------------------------------------------------
 // 敵
 // ---------------------------------------------------------------------------
 export type EnemyKind = 'grunt' | 'rusher' | 'marksman';
+
+/**
+ * キャラの絵の組み立て。絵は右向きで、体は左右の反転だけ、腕と銃は肩を軸に回す。
+ * shoulder は当たり判定の中心から見た肩、muzzle は肩から見た銃口の位置(px)
+ */
+export const RIGS = {
+  player: { shoulder: { x: -6, y: -3 }, muzzleY: -1 },
+  grunt: { shoulder: { x: 0.5, y: 0 }, muzzle: { x: 40, y: -3.4 } },
+  rusher: { shoulder: { x: -1.2, y: -1.7 }, muzzle: { x: 40, y: 0 } },
+  marksman: { shoulder: { x: -1.2, y: 0.9 }, muzzle: { x: 63, y: -4.9 } },
+} as const;
 
 export interface EnemyDef {
   hp: number;
@@ -705,6 +713,16 @@ export const FEEL = {
   corpseDistance: 95,
   corpseSpin: 300,
   corpseMs: 420,
+
+  /** 歩く時に体が左右に揺れる角度(度)と、1往復で進む距離(px) */
+  walkSway: 5,
+  walkStride: 90,
+  /** 頭の上に出す表示(体力・発見の印)の高さ(px) */
+  overhead: 36,
+  /** ラッシャーの棍棒: 振りかぶる角度と振り下ろす角度(度)、元に戻る速さ(1秒で e^-x) */
+  clubRaise: 55,
+  clubStrike: 95,
+  clubDecay: 7,
 
   /** 近接の予告で膨らむ量(1 で2倍)と、振った跡の表示時間 */
   windupSwell: 0.35,
