@@ -353,8 +353,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'dmr_heron',
     name: 'DMR ヘロン',
     damage: 45,
-    // 最大レベルで初めて、止まってため切れば、ラッシャー(HP 60)を1発で倒せる
-    damagePerLevel: 0.038,
+    // 移動中のため切り(75%)でも、最大レベルでラッシャー(HP 60)を1発で倒せる伸び
+    damagePerLevel: 0.087,
     pellets: 1,
     fireRate: 1.5,
     fireIntervalPerLevel: 0,
@@ -670,7 +670,7 @@ export const GRUNT = {
 
 /** ラッシャー: 突進して殴る */
 export const RUSHER = {
-  damage: 25,
+  damage: 20,
   /** 体の縁からこの距離(px)に入ったら振りかぶる */
   reach: 16,
   /** 振りかぶりの時間。この間に離れれば避けられる */
