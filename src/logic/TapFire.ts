@@ -1,7 +1,7 @@
 import { CONTROLS } from '../config/balance';
 
 /**
- * 指を離した後に撃つ1発の状態。タップ(オートエイム)と、ためて撃つ武器で使う。
+ * 指を離した後に撃つ1発の状態。タップ(オートエイム)と、離すと撃つ武器で使う。
  * 連射間隔などですぐ撃てない時は、撃てるようになるまで待つ。
  */
 export class TapFire<T extends { readonly alive: boolean }> {

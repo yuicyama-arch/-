@@ -74,7 +74,7 @@ export const CONTROLS = {
   /** タップ判定: 指の移動量がこの距離以内 */
   tapMaxMove: 14,
   /** タップ射撃: 次の弾を撃てるまで待つ上限。過ぎたら取り消す */
-  tapFireTimeoutMs: 700,
+  tapFireTimeoutMs: 900,
   /** 照準線の最大長(px)。壁に当たればそこで止まる */
   aimLineLength: 420,
   /** 右スティックを離した後も照準線を残す時間 */
@@ -209,6 +209,8 @@ export interface WeaponDef {
   pellets: number;
   /** 連射数/秒 */
   fireRate: number;
+  /** 1Lvごとに縮む、撃つ間隔(元の値に対する割合) */
+  fireIntervalPerLevel: number;
   magazine: number;
   /** 出撃時の予備弾 */
   reserve: number;
@@ -233,9 +235,10 @@ export interface WeaponDef {
   noiseRange: number;
   /** 弾が敵を貫通する(壁では止まる) */
   pierces: boolean;
+  /** 狙い撃ちでもオートエイムでも、指を置いている間は撃たず、離すと1発撃つ */
+  fireOnRelease: boolean;
   /**
    * 移動中に最大威力を出すのに要る、ための時間(0 ならためない)。止まっていればためずに最大威力で撃てる。
-   * 0 でない武器は、狙い撃ちでもオートエイムでも、指を置いている間ためて、離すと1発撃つ
    */
   chargeMs: number;
   /** 移動中に、ため切らずに撃った時の威力(倍率) */
@@ -258,6 +261,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damagePerLevel: 0.08,
     pellets: 1,
     fireRate: 8,
+    fireIntervalPerLevel: 0,
     magazine: 30,
     reserve: 120,
     reloadMs: 1800,
@@ -273,6 +277,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     noiseRange: 0,
     pierces: false,
     tapError: 6,
+    fireOnRelease: false,
     chargeMs: 0,
     quickPower: 1,
     barrel: 56,
@@ -286,6 +291,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damagePerLevel: 0.08,
     pellets: 1,
     fireRate: 13,
+    fireIntervalPerLevel: 0,
     magazine: 35,
     reserve: 175,
     reloadMs: 1500,
@@ -301,6 +307,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     noiseRange: 0,
     pierces: false,
     tapError: 7,
+    fireOnRelease: false,
     chargeMs: 0,
     quickPower: 1,
     barrel: 46,
@@ -314,6 +321,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damagePerLevel: 0.08,
     pellets: 8,
     fireRate: 1.2,
+    fireIntervalPerLevel: 0.03,
     magazine: 6,
     reserve: 30,
     reloadMs: 2500,
@@ -329,6 +337,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     noiseRange: 0,
     pierces: false,
     tapError: 5,
+    fireOnRelease: true,
     chargeMs: 0,
     quickPower: 1,
     barrel: 54,
@@ -343,6 +352,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damagePerLevel: 0.023,
     pellets: 1,
     fireRate: 1.5,
+    fireIntervalPerLevel: 0,
     magazine: 10,
     reserve: 40,
     reloadMs: 2000,
@@ -359,6 +369,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     noiseRange: 700,
     pierces: true,
     tapError: 4.5,
+    fireOnRelease: true,
     chargeMs: 200,
     quickPower: 0.75,
     barrel: 66,

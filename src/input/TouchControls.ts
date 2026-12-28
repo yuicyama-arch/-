@@ -18,15 +18,15 @@ export interface ControlState {
   aiming: boolean;
   aimX: number;
   aimY: number;
-  /** 右スティックを傾けている間 true(射撃トリガー)。ためが要る武器では常に false */
+  /** 右スティックを傾けている間 true(射撃トリガー)。離すと撃つ武器では常に false */
   firing: boolean;
   /** このフレームで右スティックがタップされた(オートエイム射撃) */
   aimTap: boolean;
-  /** 右側に指を置いたまま動かしていない(離すと aimTap になる)。ためが要る武器の時だけ */
+  /** 右側に指を置いたまま動かしていない(離すと aimTap になる)。離すと撃つ武器の時だけ */
   aimHold: boolean;
-  /** 右側に指を置いている。狙いを中心へ戻しても、離すまではためを保つ。ためが要る武器の時だけ */
-  charging: boolean;
-  /** 狙いをつけたまま指を離した。中心へ戻してから離した時は false(撃つのをやめられる)。ためが要る武器の時だけ */
+  /** 右側に指を置いている。狙いを中心へ戻しても、離すまでは true のまま。離すと撃つ武器の時だけ */
+  holding: boolean;
+  /** 狙いをつけたまま指を離した。中心へ戻してから離した時は false(撃つのをやめられる)。離すと撃つ武器の時だけ */
   aimRelease: boolean;
 }
 
@@ -52,7 +52,7 @@ export class TouchControls {
     firing: false,
     aimTap: false,
     aimHold: false,
-    charging: false,
+    holding: false,
     aimRelease: false,
   };
 
@@ -67,12 +67,12 @@ export class TouchControls {
     d: Phaser.Input.Keyboard.Key;
   };
 
-  /** holdToCharge: 指を置いている間はため、離すと撃つ */
+  /** fireOnRelease: 指を置いている間は撃たず、離すと撃つ */
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly holdToCharge: boolean,
+    private readonly fireOnRelease: boolean,
   ) {
-    this.right = new VirtualStick({ followBase: CONTROLS.rightStickFollows, size: this.settings.layout.aim.size, holdIsTap: holdToCharge });
+    this.right = new VirtualStick({ followBase: CONTROLS.rightStickFollows, size: this.settings.layout.aim.size, holdIsTap: fireOnRelease });
     // 同時タッチ: 左右スティック + 予備
     scene.input.addPointer(3);
 
@@ -164,17 +164,17 @@ export class TouchControls {
     // --- 照準 ---
     const maybeTap = this.right.maybeTap(performance.now());
     // 固定時は置いた瞬間から傾き、長押し中は指がぶれる。タップでないと分かるまで向きを変えない
-    s.aiming = this.right.active && !((this.settings.fixedAimStick || this.holdToCharge) && maybeTap);
+    s.aiming = this.right.active && !((this.settings.fixedAimStick || this.fireOnRelease) && maybeTap);
     if (s.aiming) {
       s.aimX = this.right.dirX;
       s.aimY = this.right.dirY;
     }
     // タップの指ぶれで、狙っていない方向へ撃たないようにする
-    s.firing = !this.holdToCharge && this.right.active && !maybeTap;
+    s.firing = !this.fireOnRelease && this.right.active && !maybeTap;
     s.aimTap = this.right.consumeTap();
-    s.aimHold = this.holdToCharge && maybeTap;
-    s.charging = this.holdToCharge && this.right.held;
-    s.aimRelease = this.right.consumeTiltRelease() && this.holdToCharge;
+    s.aimHold = this.fireOnRelease && maybeTap;
+    s.holding = this.fireOnRelease && this.right.held;
+    s.aimRelease = this.right.consumeTiltRelease() && this.fireOnRelease;
     this.left.consumeTap();
   }
 

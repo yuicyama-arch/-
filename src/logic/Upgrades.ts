@@ -48,6 +48,7 @@ export function weaponAt(id: WeaponId, level: number): WeaponDef {
     ...def,
     damage: def.damage * (1 + def.damagePerLevel * steps),
     bulletSpeed: def.bulletSpeed * (1 + def.bulletSpeedPerLevel * steps),
+    fireRate: def.fireRate / (1 - def.fireIntervalPerLevel * steps),
     reloadMs: def.reloadMs * (1 - META.reloadPerLevel * steps),
     spreadMin: def.spreadMin * spread,
     spreadMax: def.spreadMax * spread,
