@@ -18,6 +18,8 @@ export const TEX = {
   hole: 'fx_hole',
   hitMarker: 'fx_hit_marker',
   killMarker: 'fx_kill_marker',
+  killFlash: 'fx_kill_flash',
+  killRing: 'fx_kill_ring',
   vignette: 'fx_vignette',
   crate: 'crate',
   milcrate: 'milcrate',
@@ -27,6 +29,9 @@ export const TEX = {
   knob: 'stick_knob',
   base: 'stick_base',
 } as const;
+
+/** キルの光と輪の画像の一辺(px)。拡大率の計算に使う */
+export const KILL_FX_TEX_SIZE = 128;
 
 /** スティックの土台の画像の半径(px)。拡大率の計算に使う */
 export const STICK_BASE_RADIUS = 78;
@@ -98,6 +103,15 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillStyle(0xffe08a);
   g.fillCircle(c - 3, c - 3, pr * 0.35);
   g.generateTexture(TEX.player, size, size);
+  g.clear();
+
+  // --- キルの光(中心ほど明るい)と輪 ---
+  const kc = KILL_FX_TEX_SIZE / 2;
+  for (let i = 1; i <= 8; i++) g.fillStyle(0xffffff, 0.22).fillCircle(kc, kc, kc * (1 - (i - 1) / 9));
+  g.generateTexture(TEX.killFlash, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
+  g.clear();
+  g.lineStyle(7, 0xffffff, 1).strokeCircle(kc, kc, kc - 5);
+  g.generateTexture(TEX.killRing, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
   g.clear();
 
   // --- 自機の銃(本体と別にして反動で動かす) ---
