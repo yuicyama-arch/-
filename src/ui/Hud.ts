@@ -7,8 +7,10 @@ import type { VirtualStick } from '../input/VirtualStick';
 import type { LootKind } from '../logic/Loot';
 import type { RaidState } from '../logic/RaidState';
 import type { MapData } from '../world/MapData';
+import { bakeTexture } from '../world/bake';
 import { STICK_BASE_RADIUS, TEX } from '../world/Textures';
 import { safeArea } from './safeArea';
+import { resolution, viewSize } from './view';
 
 const HP_BAR = { w: 170, h: 12 } as const;
 /** 画面の端からの余白 */
@@ -75,7 +77,7 @@ export class Hud {
     this.player = player;
     const text = (size: number, color: string, bold = false) => {
       const t = scene.add
-        .text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
+        .text(0, 0, '', { resolution: resolution(), fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
         .setDepth(5);
       layer.add(t);
       return t;
@@ -149,6 +151,7 @@ export class Hud {
 
     this.guideText = scene.add
       .text(0, 0, '', {
+        resolution: resolution(),
         fontFamily: 'system-ui, sans-serif',
         fontSize: '16px',
         fontStyle: 'bold',
@@ -170,8 +173,7 @@ export class Hud {
   }
 
   private layout(): void {
-    const w = this.scene.scale.width;
-    const h = this.scene.scale.height;
+    const { width: w, height: h } = viewSize(this.scene);
     const move = this.controls.position('move');
     const aim = this.controls.position('aim');
     this.leftGuide.setPosition(move.x, move.y);
@@ -209,7 +211,7 @@ export class Hud {
 
   /** ミニマップの左端。退出ボタンをその隣に置くために公開する */
   minimapLeft(): number {
-    return this.scene.scale.width - Math.max(MARGIN, safeArea().right) - MINIMAP_SIZE;
+    return viewSize(this.scene).width - Math.max(MARGIN, safeArea().right) - MINIMAP_SIZE;
   }
 
   /** 壁だけを薄く描いた地図。マップは1枚なので一度作れば使い回せる */
@@ -223,7 +225,7 @@ export class Hud {
       const k = px / map.tileSize;
       g.fillRect(r.x * k, r.y * k, r.w * k, r.h * k);
     }
-    g.generateTexture(MINIMAP_TEX, map.width * px, map.height * px);
+    bakeTexture(g, MINIMAP_TEX, map.width * px, map.height * px);
     g.destroy();
   }
 
@@ -291,7 +293,7 @@ export class Hud {
     this.drawHp();
     this.drawAmmo();
     this.drawRaid();
-    this.fpsText.setText(`${Math.round(this.scene.game.loop.actualFps)} fps`);
+    this.fpsText.setText(`${Math.round(this.scene.game.loop.actualFps)} fps ×${Number(resolution().toFixed(2))}`);
   }
 
   private drawRaid(): void {

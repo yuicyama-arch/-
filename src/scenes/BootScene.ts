@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { loadSfx, prepareSfx, softenPeaks } from '../audio/sfx';
 import { loadSettings } from '../meta/Settings';
+import { loadSkins } from '../world/bake';
 import { generateTextures } from '../world/Textures';
 
 export class BootScene extends Phaser.Scene {
@@ -9,6 +10,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
+    loadSkins(this);
     loadSfx(this);
   }
 

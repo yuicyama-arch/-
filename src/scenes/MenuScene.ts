@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { playSfx, soundFiles } from '../audio/sfx';
 import { loadSave } from '../meta/Save';
 import { loadSettings, saveSettings } from '../meta/Settings';
+import { resolution, useScreenCamera, viewSize } from '../ui/view';
 import { deploy } from './LoadoutScene';
 
 export class MenuScene extends Phaser.Scene {
@@ -11,6 +12,7 @@ export class MenuScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor('#0b0d10');
+    useScreenCamera(this);
     this.render();
     // 縦持ちで開いてから横にしても、崩れないように並べ直す
     this.scale.on(Phaser.Scale.Events.RESIZE, this.render, this);
@@ -39,7 +41,7 @@ export class MenuScene extends Phaser.Scene {
   private render(): void {
     this.tweens.killAll();
     this.children.removeAll(true);
-    const { width, height } = this.scale;
+    const { width, height } = viewSize(this);
     const cx = width / 2;
     const save = loadSave();
     const settings = loadSettings();
@@ -64,7 +66,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private text(x: number, y: number, text: string, size: number, color: string): Phaser.GameObjects.Text {
-    return this.add.text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, color }).setOrigin(0.5);
+    return this.add.text(x, y, text, { resolution: resolution(), fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, color }).setOrigin(0.5);
   }
 
   private button(x: number, y: number, w: number, text: string, onTap: () => void): void {

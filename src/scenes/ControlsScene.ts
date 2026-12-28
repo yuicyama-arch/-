@@ -3,6 +3,7 @@ import { playSfx } from '../audio/sfx';
 import { CONTROLS } from '../config/balance';
 import { clampSize, controlHitRadius, controlPosition, controlRadius, defaultLayout, overlaps, placeControl, type ControlId } from '../input/ControlLayout';
 import { loadSettings, saveSettings, type Settings } from '../meta/Settings';
+import { resolution, useScreenCamera, viewSize } from '../ui/view';
 import { STICK_BASE_RADIUS, TEX } from '../world/Textures';
 
 const LABELS: Record<ControlId, string> = { move: '移動', aim: 'エイム', reload: 'リロード' };
@@ -27,7 +28,8 @@ export class ControlsScene extends Phaser.Scene {
     this.settings = loadSettings();
     this.refreshers = [];
     this.cameras.main.setBackgroundColor('#0b0d10');
-    const cx = this.scale.width / 2;
+    useScreenCamera(this);
+    const cx = viewSize(this).width / 2;
 
     this.text(cx, 26, '操作の配置設定', 16, '#e6edf3');
     this.button(cx - 195, 26, 130, '初期配置に戻す', 0x2a2f36, '#e6edf3', () => {
@@ -41,7 +43,8 @@ export class ControlsScene extends Phaser.Scene {
     this.sizeStepper(cx + 171, 74);
     const note = this.text(cx, 108, '', 12, '#9aa4b2');
     this.refreshers.push(() => {
-      const bad = overlaps(this.settings.layout, this.scale.width, this.scale.height);
+      const { width, height } = viewSize(this);
+      const bad = overlaps(this.settings.layout, width, height);
       note
         .setText(bad ? 'リロードがスティックと重なっています' : 'ドラッグで移動。触れて選び、−＋で大きさを変える')
         .setColor(bad ? '#ff6a55' : '#9aa4b2');
@@ -72,14 +75,16 @@ export class ControlsScene extends Phaser.Scene {
       this.refresh();
     });
     base.on(Phaser.Input.Events.GAMEOBJECT_DRAG, (_p: Phaser.Input.Pointer, x: number, y: number) => {
-      placeControl(this.settings.layout, id, x, y, this.scale.width, this.scale.height);
+      const { width, height } = viewSize(this);
+      placeControl(this.settings.layout, id, x, y, width, height);
       // 場所を決めて使いたいはずなので、動かしたスティックは固定に切り替える
       if (id !== 'reload') this.settings[FIXED_KEY[id]] = true;
       this.refresh();
     });
     base.on(Phaser.Input.Events.GAMEOBJECT_DRAG_END, () => saveSettings(this.settings));
     this.refreshers.push(() => {
-      const p = controlPosition(this.settings.layout, id, this.scale.width, this.scale.height);
+      const { width, height } = viewSize(this);
+      const p = controlPosition(this.settings.layout, id, width, height);
       const { layout } = this.settings;
       const r = controlRadius(layout, id);
       base.setPosition(p.x, p.y).setScale(r / STICK_BASE_RADIUS);
@@ -148,7 +153,7 @@ export class ControlsScene extends Phaser.Scene {
 
   private text(x: number, y: number, text: string, size: number, color: string): Phaser.GameObjects.Text {
     return this.add
-      .text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: 'bold', color })
+      .text(x, y, text, { resolution: resolution(), fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: 'bold', color })
       .setOrigin(0.5);
   }
 }

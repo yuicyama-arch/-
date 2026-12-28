@@ -95,9 +95,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     this.gun.setVisible(false);
   }
 
-  /** 物理の移動が反映された後に呼び、銃を本体に追従させる */
-  syncGun(): void {
-    const d = this.weapon.def.barrel - this.kick;
+  /** 物理の移動が反映された後に呼び、銃を本体に追従させる。room は、壁に入らずに銃を伸ばせる長さ */
+  syncGun(room: number): void {
+    const { barrel } = this.weapon.def;
+    const d = Math.max(room, barrel - FEEL.gunPullMax) - this.kick;
     this.gun
       .setPosition(this.x + Math.cos(this.facing) * d, this.y + Math.sin(this.facing) * d)
       .setRotation(this.facing)

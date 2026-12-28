@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
 import { CONTROLS } from '../config/balance';
+import { resolution } from '../ui/view';
+
+/** 指の位置(見た目の px)。Phaser はキャンバスの画素で返す */
+function fingerAt(p: Phaser.Input.Pointer): { x: number; y: number } {
+  return { x: p.x / resolution(), y: p.y / resolution() };
+}
 
 export interface StickOptions {
   /** 指が可動半径を超えたらベースが追従する */
@@ -58,12 +64,14 @@ export class VirtualStick {
   constructor(private readonly opts: StickOptions) {}
 
   /** base を省略すると、指を置いた場所が中心になる */
-  claim(pointer: Phaser.Input.Pointer, now: number, base: { x: number; y: number } = pointer): void {
+  claim(pointer: Phaser.Input.Pointer, now: number, base?: { x: number; y: number }): void {
+    const at = fingerAt(pointer);
+    base ??= at;
     this.pointer = pointer;
     this.baseX = this.knobX = base.x;
     this.baseY = this.knobY = base.y;
-    this.downX = pointer.x;
-    this.downY = pointer.y;
+    this.downX = at.x;
+    this.downY = at.y;
     this.downTime = now;
     this.maxMove = 0;
     this.dirX = this.dirY = 0;
@@ -91,8 +99,7 @@ export class VirtualStick {
       return;
     }
 
-    const px = p.x;
-    const py = p.y;
+    const { x: px, y: py } = fingerAt(p);
     this.maxMove = Math.max(this.maxMove, Math.hypot(px - this.downX, py - this.downY));
 
     let dx = px - this.baseX;

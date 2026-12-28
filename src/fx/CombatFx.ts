@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FEEL } from '../config/balance';
 import type { Bullet } from '../logic/Bullets';
+import { resolution } from '../ui/view';
 import { KILL_FX_TEX_SIZE, TEX } from '../world/Textures';
 
 const TINT = {
@@ -89,6 +90,7 @@ export class CombatFx {
     for (let i = 0; i < 20; i++) {
       const t = scene.add
         .text(0, 0, '', {
+          resolution: resolution(),
           fontFamily: 'system-ui, sans-serif',
           fontSize: '20px',
           fontStyle: 'bold',

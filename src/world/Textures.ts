@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
 import { ENEMIES, PLAYER, WORLD, type WeaponId } from '../config/balance';
+import { bakeTexture, bakeTiles } from './bake';
 
 /**
- * v1 のプレースホルダー用テクスチャを図形から生成する。
- * 後で画像アセットに差し替える時はここのキー名を維持したまま load.image に置き換える。
+ * 画像を図形から生成する。
+ * 差し替える時は、ここのキー名の PNG を src/assets/skins に置く(向きと大きさの決まりは同じ場所の CREDITS.md)。
  */
 export const TEX = {
   tiles: 'tiles',
@@ -87,7 +88,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillCircle(ts * TILE_INDEX.bush + 20, 22, 11);
   g.fillCircle(ts * TILE_INDEX.bush + 42, 28, 9);
   g.fillCircle(ts * TILE_INDEX.bush + 30, 42, 9);
-  g.generateTexture(TEX.tiles, ts * 4, ts);
+  bakeTiles(g, TEX.tiles, 4, ts);
   g.clear();
 
   // --- プレイヤー(右向き基準。先端の三角で向きが分かる) ---
@@ -102,41 +103,44 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillTriangle(c + pr + 3, c, c + 2, c - 7, c + 2, c + 7);
   g.fillStyle(0xffe08a);
   g.fillCircle(c - 3, c - 3, pr * 0.35);
-  g.generateTexture(TEX.player, size, size);
+  bakeTexture(g, TEX.player, size, size);
   g.clear();
 
   // --- キルの光(中心ほど明るい)と輪 ---
   const kc = KILL_FX_TEX_SIZE / 2;
   for (let i = 1; i <= 8; i++) g.fillStyle(0xffffff, 0.22).fillCircle(kc, kc, kc * (1 - (i - 1) / 9));
-  g.generateTexture(TEX.killFlash, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
+  bakeTexture(g, TEX.killFlash, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
   g.clear();
   g.lineStyle(7, 0xffffff, 1).strokeCircle(kc, kc, kc - 5);
-  g.generateTexture(TEX.killRing, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
+  bakeTexture(g, TEX.killRing, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
   g.clear();
 
   // --- 自機の銃(本体と別にして反動で動かす) ---
   const gun = (id: WeaponId, w: number, h: number, body: () => void) => {
     g.fillStyle(0x14171c);
     body();
-    g.generateTexture(GUN_TEX[id], w, h);
+    bakeTexture(g, GUN_TEX[id], w, h);
     g.clear();
   };
-  gun('ar_rhino', 22, 10, () => {
-    g.fillRect(0, 2, 22, 6);
-    g.fillStyle(0x8a94a3).fillRect(2, 3, 17, 2);
+  gun('ar_rhino', 44, 18, () => {
+    g.fillRect(0, 6, 30, 6).fillRect(30, 8, 14, 2);
+    g.fillStyle(0x8a94a3).fillRect(2, 7, 26, 2);
   });
-  gun('smg_hornet', 17, 12, () => {
-    g.fillRect(0, 2, 12, 8).fillRect(12, 4, 5, 4);
-    g.fillStyle(0x5fc7c0).fillRect(2, 4, 8, 2);
+  gun('smg_hornet', 32, 14, () => {
+    g.fillRect(0, 4, 24, 7).fillRect(24, 5, 8, 4).fillRect(10, 10, 5, 4);
+    g.fillStyle(0x4b535e).fillRect(1, 5, 22, 2).fillRect(25, 6, 7, 1);
+    g.fillStyle(0x5fc7c0).fillRect(4, 8, 12, 1.5);
   });
-  gun('sg_bulldog', 23, 12, () => {
-    g.fillRect(0, 1, 23, 10);
-    g.fillStyle(0xb0703a).fillRect(2, 3, 9, 6);
-    g.fillStyle(0x8a94a3).fillRect(12, 3, 10, 2).fillRect(12, 7, 10, 2);
+  gun('sg_bulldog', 40, 14, () => {
+    g.fillRect(0, 3, 16, 8).fillRect(14, 4, 26, 6);
+    g.fillStyle(0x8a5630).fillRect(1, 4, 9, 6).fillRect(18, 3, 11, 8);
+    g.fillStyle(0xb0703a).fillRect(1, 4, 9, 2).fillRect(18, 3, 11, 2);
+    g.fillStyle(0x6b7480).fillRect(30, 5, 10, 1.5).fillRect(30, 7.5, 10, 1);
   });
-  gun('dmr_heron', 32, 10, () => {
-    g.fillRect(0, 2, 16, 6).fillRect(16, 3, 16, 4);
-    g.fillStyle(0x7ab8ff).fillRect(5, 0, 8, 3);
+  gun('dmr_heron', 54, 14, () => {
+    g.fillRect(0, 4, 28, 7).fillRect(28, 6, 22, 3).fillRect(48, 5, 6, 5).fillRect(6, 1, 14, 4);
+    g.fillStyle(0x4b535e).fillRect(1, 5, 26, 2).fillRect(28, 6, 20, 1);
+    g.fillStyle(0x7ab8ff).fillRect(18, 1.5, 2, 3);
   });
 
   // --- 敵(右向き)。色だけでなく輪郭でも見分けられるようにする ---
@@ -148,7 +152,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillStyle(0xd2503f).fillCircle(gc, gc, gr);
   g.fillStyle(0x7d2a22).fillCircle(gc, gc, gr * 0.55);
   g.fillStyle(0xffd0c4).fillRect(gc + 5, gc - 5, 4, 10);
-  g.generateTexture(TEX.grunt, gc * 2, gc * 2);
+  bakeTexture(g, TEX.grunt, gc * 2, gc * 2);
   g.clear();
   // ラッシャー: 前へ突き出た角
   const rr = ENEMIES.rusher.radius;
@@ -160,7 +164,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillStyle(0xe8842c).fillCircle(rc, rc, rr);
   g.fillStyle(0x8a4410).fillCircle(rc - 2, rc, rr * 0.55);
   g.fillStyle(0xfff0d0).fillRect(rc + 7, rc - 7, 4, 4).fillRect(rc + 7, rc + 3, 4, 4);
-  g.generateTexture(TEX.rusher, rc * 2, rc * 2);
+  bakeTexture(g, TEX.rusher, rc * 2, rc * 2);
   g.clear();
   // マークスマン: 細身で長い銃
   const mr = ENEMIES.marksman.radius;
@@ -170,7 +174,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillStyle(0xa45be0).fillCircle(mc, mc, mr);
   g.fillStyle(0x4f2375).fillCircle(mc, mc, mr * 0.55);
   g.fillStyle(0xff5a4a).fillCircle(mc + 7, mc, 3);
-  g.generateTexture(TEX.marksman, mc * 2, mc * 2);
+  bakeTexture(g, TEX.marksman, mc * 2, mc * 2);
   g.clear();
 
   // --- 近接攻撃の跡(右向きの弧) ---
@@ -178,7 +182,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.beginPath();
   g.arc(4, 36, 30, -1.1, 1.1);
   g.strokePath();
-  g.generateTexture(TEX.slash, 40, 72);
+  bakeTexture(g, TEX.slash, 40, 72);
   g.clear();
 
   // --- 発砲炎(右向き。左端が銃口) ---
@@ -188,23 +192,23 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillTriangle(2, 14, 14, 28, 12, 14);
   g.fillStyle(0xfff3c4);
   g.fillTriangle(0, 9, 0, 19, 22, 14);
-  g.generateTexture(TEX.muzzle, 34, 28);
+  bakeTexture(g, TEX.muzzle, 34, 28);
   g.clear();
 
   // --- 火花・薬莢・弾痕(色は使う側で付ける) ---
   g.fillStyle(0xffffff);
   g.fillRect(0, 0, 6, 6);
-  g.generateTexture(TEX.spark, 6, 6);
+  bakeTexture(g, TEX.spark, 6, 6);
   g.clear();
   g.fillStyle(0xe0b04a);
   g.fillRect(0, 0, 7, 3);
-  g.generateTexture(TEX.casing, 7, 3);
+  bakeTexture(g, TEX.casing, 7, 3);
   g.clear();
   g.fillStyle(0x0d0f12, 0.55);
   g.fillCircle(6, 6, 6);
   g.fillStyle(0x0d0f12);
   g.fillCircle(6, 6, 3);
-  g.generateTexture(TEX.hole, 12, 12);
+  bakeTexture(g, TEX.hole, 12, 12);
   g.clear();
 
   // --- ヒットマーカー(中央の空いた X) ---
@@ -217,7 +221,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   ]) {
     g.lineBetween(14 + sx * 5, 14 + sy * 5, 14 + sx * 12, 14 + sy * 12);
   }
-  g.generateTexture(TEX.hitMarker, 28, 28);
+  bakeTexture(g, TEX.hitMarker, 28, 28);
   g.clear();
 
   // --- キルアイコン(ドクロ) ---
@@ -229,7 +233,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillCircle(20, 14, 3);
   g.fillRect(13, 23, 2, 5);
   g.fillRect(17, 23, 2, 5);
-  g.generateTexture(TEX.killMarker, 32, 30);
+  bakeTexture(g, TEX.killMarker, 32, 30);
   g.clear();
 
   // --- 木箱 ---
@@ -237,7 +241,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillStyle(0x6b4a2a).fillRect(0, 0, 36, 36);
   g.fillStyle(0x9a6c3d).fillRect(3, 3, 30, 30);
   g.lineStyle(3, 0x6b4a2a).lineBetween(4, 4, 32, 32).lineBetween(32, 4, 4, 32);
-  g.generateTexture(TEX.crate, 40, 40);
+  bakeTexture(g, TEX.crate, 40, 40);
   g.clear();
 
   // --- 軍用箱(木箱より大きく、星印) ---
@@ -247,26 +251,26 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillStyle(0x2f4a35).fillRect(3, 16, 46, 3);
   g.fillStyle(0xf2d15a).fillCircle(26, 17, 7);
   g.fillStyle(0x4d7553).fillCircle(26, 17, 3);
-  g.generateTexture(TEX.milcrate, 56, 40);
+  bakeTexture(g, TEX.milcrate, 56, 40);
   g.clear();
 
   // --- 物資 ---
   // スクラップ(ナット)
   g.fillStyle(0xf2b532).fillPoints(hexagon(10, 10, 9), true);
   g.fillStyle(0x7a5510).fillCircle(10, 10, 4);
-  g.generateTexture(TEX.scrap, 20, 20);
+  bakeTexture(g, TEX.scrap, 20, 20);
   g.clear();
   // 弾薬
   for (const x of [2, 8, 14]) {
     g.fillStyle(0xd9a441).fillRect(x, 7, 4, 11);
     g.fillStyle(0xf4e3b8).fillTriangle(x, 7, x + 4, 7, x + 2, 1);
   }
-  g.generateTexture(TEX.ammo, 20, 20);
+  bakeTexture(g, TEX.ammo, 20, 20);
   g.clear();
   // 設計図のかけら
   g.fillStyle(0x3f8fe0).fillPoints([new Phaser.Geom.Point(2, 2), new Phaser.Geom.Point(18, 2), new Phaser.Geom.Point(18, 13), new Phaser.Geom.Point(12, 18), new Phaser.Geom.Point(2, 18)], true);
   g.lineStyle(1.5, 0xd6ebff).strokeRect(5, 5, 7, 6).lineBetween(5, 14, 11, 14);
-  g.generateTexture(TEX.blueprint, 20, 20);
+  bakeTexture(g, TEX.blueprint, 20, 20);
   g.clear();
 
   // --- スティック ---
@@ -274,14 +278,14 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillCircle(80, 80, STICK_BASE_RADIUS);
   g.lineStyle(2, 0xffffff, 0.35);
   g.strokeCircle(80, 80, STICK_BASE_RADIUS);
-  g.generateTexture(TEX.base, 160, 160);
+  bakeTexture(g, TEX.base, 160, 160);
   g.clear();
 
   g.fillStyle(0xffffff, 0.55);
   g.fillCircle(40, 40, 38);
   g.lineStyle(2, 0xffffff, 0.9);
   g.strokeCircle(40, 40, 38);
-  g.generateTexture(TEX.knob, 80, 80);
+  bakeTexture(g, TEX.knob, 80, 80);
   g.destroy();
 
   // --- 被弾時に画面の縁を染めるグラデーション ---

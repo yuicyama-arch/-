@@ -25,6 +25,7 @@ import { SquadLink, type PlayerView } from '../logic/EnemyBrain';
 import { levelPlan, type LevelPlan } from '../logic/Levels';
 import { rollLoot, type LootDrop } from '../logic/Loot';
 import { NavGrid } from '../logic/NavGrid';
+import { ResolutionGuard } from '../logic/ResolutionGuard';
 import { rollSetup, tutorialSetup, type RaidSetup } from '../logic/RaidSetup';
 import { RaidState, type Outcome } from '../logic/RaidState';
 import { TapFire } from '../logic/TapFire';
@@ -32,6 +33,8 @@ import { Tutorial, type TutorialFacts, type TutorialStep } from '../logic/Tutori
 import { weaponAt } from '../logic/Upgrades';
 import { commitRun, commitTutorial, loadSave } from '../meta/Save';
 import { drawArc, Hud } from '../ui/Hud';
+import { resolution, setResolution, useScreenCamera, useZoom } from '../ui/view';
+import { layTiles } from '../world/bake';
 import { LootField, type Crate } from '../world/LootField';
 import { MapData, type RawMap } from '../world/MapData';
 import { TEX, TILE_INDEX } from '../world/Textures';
@@ -52,6 +55,9 @@ const GUIDE: Record<TutorialStep, string> = {
   reload: 'リロードボタンで、弾を込める',
   extract: '緑の脱出ゾーンへ。3秒とどまれば脱出成功',
 };
+
+/** 細かさを変えても速くならなかったことを、次のランでも覚えておくため、場面の外に置く */
+const resolutionGuard = new ResolutionGuard();
 
 /** 1フレームの間に、1体の敵へ当たった弾の合計 */
 interface Hit {
@@ -203,11 +209,13 @@ export class RaidScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const { overscrollX: ox, overscrollY: oy } = CAMERA;
     cam.setBounds(-ox, -oy, this.map.widthPx + ox * 2, this.map.heightPx + oy * 2);
-    cam.startFollow(this.player, true, CAMERA.lerp, CAMERA.lerp);
-    cam.setRoundPixels(true);
+    // 画素に丸めると、見た目の 1px 単位でしか動かず、細かい画面ではがたついて見える
+    cam.startFollow(this.player, false, CAMERA.lerp, CAMERA.lerp);
+    useZoom(this, cam);
 
     // UI は別カメラに映す。同じカメラだと、画面が自機を追う動きにスティックまでつられてしまう
     const uiCam = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+    useScreenCamera(this, uiCam);
     this.uiLayer.cameraFilter |= cam.id;
     this.worldLayer.cameraFilter |= uiCam.id;
   }
@@ -237,7 +245,6 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private buildTilemap(): void {
-    const ts = WORLD.tileSize;
     const data: number[][] = this.map.tiles.map((row, ty) =>
       row.map((kind, tx) => {
         switch (kind) {
@@ -250,11 +257,7 @@ export class RaidScene extends Phaser.Scene {
         }
       }),
     );
-    const tilemap = this.make.tilemap({ data, tileWidth: ts, tileHeight: ts });
-    const tileset = tilemap.addTilesetImage(TEX.tiles, TEX.tiles, ts, ts, 0, 0);
-    if (!tileset) throw new Error('tileset missing');
-    const ground = tilemap.createLayer(0, tileset, 0, 0);
-    if (ground) this.worldLayer.add(ground);
+    this.worldLayer.add(layTiles(this, TEX.tiles, data, WORLD.tileSize));
   }
 
   /** 壁タイルを横に連結した矩形ごとに静的ボディを作る(見た目はタイルマップ側) */
@@ -271,6 +274,7 @@ export class RaidScene extends Phaser.Scene {
   private addExitButton(): void {
     const btn = this.add
       .text(0, 12, '✕', {
+        resolution: resolution(),
         fontFamily: 'system-ui, sans-serif',
         fontSize: '16px',
         color: '#9aa4b2',
@@ -329,6 +333,9 @@ export class RaidScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
+    const nextRes = resolutionGuard.step(this.game.loop.rawDelta, resolution());
+    if (nextRes !== null) setResolution(this.game, nextRes);
+
     // 入力は時間停止中も読み続ける(指の動きを取りこぼさない)
     this.controls.update();
     this.hud.update();
@@ -562,6 +569,7 @@ export class RaidScene extends Phaser.Scene {
     const p = this.player;
     const { weapon } = p;
     const { def } = weapon;
+    const barrel = this.muzzle(p.x, p.y, p.facing, def.barrel);
     this.volley++;
     for (let i = 0; i < def.pellets; i++) {
       const angle = p.facing + weapon.aimOffset(i, Math.random);
@@ -577,13 +585,13 @@ export class RaidScene extends Phaser.Scene {
         range: def.range,
         pierces: def.pierces,
         volley: this.volley,
-        barrel: def.barrel,
+        barrel,
         tail: BULLET.playerTracer,
       });
     }
     weapon.recoil();
     p.onFired();
-    this.fx.shot(p.x, p.y, p.facing, { barrel: def.barrel, flash: def.flash, casing: true });
+    this.fx.shot(p.x, p.y, p.facing, { barrel, flash: def.flash, casing: true });
     playSfx(this, SHOT_SFX[def.id]);
 
     if (def.noiseRange > 0) {
@@ -592,6 +600,12 @@ export class RaidScene extends Phaser.Scene {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= def.noiseRange) e.brain.alertTo(p.x, p.y);
       }
     }
+  }
+
+  /** 銃口までの距離。壁が近い時は、発砲炎や弾道が壁の中から始まらないよう、壁の手前までにする */
+  private muzzle(x: number, y: number, angle: number, barrel: number): number {
+    const hit = this.map.raycastWall(x, y, Math.cos(angle), Math.sin(angle), barrel);
+    return Math.hypot(hit.x - x, hit.y - y);
   }
 
   private stepEnemies(dt: number): void {
@@ -630,6 +644,7 @@ export class RaidScene extends Phaser.Scene {
   private enemyShoot(e: Enemy, angle: number): void {
     const sniper = e.kind === 'marksman';
     const gun = sniper ? MARKSMAN : GRUNT;
+    const barrel = this.muzzle(e.x, e.y, angle, sniper ? BULLET.marksmanBarrel : BULLET.gruntBarrel);
     this.bullets.spawn({
       team: 'enemy',
       x: e.x,
@@ -642,10 +657,10 @@ export class RaidScene extends Phaser.Scene {
       range: gun.range,
       pierces: false,
       volley: 0,
-      barrel: BULLET.enemyBarrel,
+      barrel,
       tail: sniper ? BULLET.sniperTracer : BULLET.enemyTracer,
     });
-    this.fx.shot(e.x, e.y, angle, { barrel: BULLET.enemyBarrel, flash: sniper ? 1.2 : 0.75, casing: false });
+    this.fx.shot(e.x, e.y, angle, { barrel, flash: sniper ? 1.2 : 0.75, casing: false });
     this.playAt(sniper ? 'shotSniper' : 'shotEnemy', e.x, e.y);
   }
 
@@ -730,7 +745,8 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private drawOverlays(time: number): void {
-    this.player.syncGun();
+    const { x, y, facing, weapon } = this.player;
+    this.player.syncGun(this.muzzle(x, y, facing, weapon.def.barrel));
     this.drawAimLine(time);
     this.drawLasers(time);
     this.drawZone(time);
@@ -764,7 +780,8 @@ export class RaidScene extends Phaser.Scene {
       const dx = Math.cos(a);
       const dy = Math.sin(a);
       const end = this.map.raycastWall(x, y, dx, dy, CONTROLS.aimLineLength);
-      g.lineBetween(x + dx * weapon.def.barrel, y + dy * weapon.def.barrel, end.x, end.y);
+      const from = Math.min(weapon.def.barrel, Math.hypot(end.x - x, end.y - y));
+      g.lineBetween(x + dx * from, y + dy * from, end.x, end.y);
     }
 
     g.lineStyle(2, 0xffffff, 0.9).lineBetween(x, y, hit.x, hit.y);

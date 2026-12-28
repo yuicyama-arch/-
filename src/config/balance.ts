@@ -12,6 +12,21 @@ export const WORLD = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// 描画の細かさ
+// ---------------------------------------------------------------------------
+export const RENDER = {
+  /** 見た目の 1px を、最大で何画素で描くか。これ以上は細かくしても見分けがつかず、重くなるだけ */
+  maxResolution: 3,
+  /** この時間の平均が slowFrameMs(50fps)より遅ければ、細かさを1段落とす */
+  sampleMs: 2000,
+  slowFrameMs: 20,
+  /** 落とした後の1フレームの時間がこの倍率まで縮まなければ、効果なしとして元に戻す */
+  worthRatio: 0.9,
+  /** これより長い途切れは、描画の重さとは関係ないので数えない */
+  ignoreFrameMs: 250,
+} as const;
+
+// ---------------------------------------------------------------------------
 // プレイヤー
 // ---------------------------------------------------------------------------
 export const PLAYER = {
@@ -255,7 +270,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 6,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 24,
+    barrel: 57,
     kick: 4,
     flash: 1,
   },
@@ -283,7 +298,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 7,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 20,
+    barrel: 46,
     kick: 3,
     flash: 0.85,
   },
@@ -311,7 +326,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 5,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 25,
+    barrel: 52,
     kick: 9,
     flash: 1.7,
   },
@@ -341,7 +356,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 4.5,
     chargeMs: 200,
     quickPower: 0.75,
-    barrel: 32,
+    barrel: 66,
     kick: 8,
     flash: 1.45,
   },
@@ -375,8 +390,9 @@ export const BULLET = {
   playerTracer: 46,
   enemyTracer: 16,
   sniperTracer: 110,
-  /** 敵の銃口までの距離(px、敵の中心から) */
-  enemyBarrel: 22,
+  /** 敵の銃口までの距離(px、敵の中心から)。見た目の銃の長さに合わせる */
+  gruntBarrel: 42,
+  marksmanBarrel: 32,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -675,6 +691,8 @@ export const FEEL = {
 
   /** 自機の銃の跳ねが戻る速さ(1秒で e^-x) */
   gunKickDecay: 22,
+  /** 壁に近い時、銃口が壁に入らないよう銃を引く長さの上限(px) */
+  gunPullMax: 16,
 
   muzzleFlashMs: 45,
   hitFlashMs: 55,

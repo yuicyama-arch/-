@@ -4,6 +4,7 @@ import { LEVELS } from '../config/balance';
 import type { LootBag, Outcome } from '../logic/RaidState';
 import { WEAPON_IDS, nextStep } from '../logic/Upgrades';
 import { loadSave } from '../meta/Save';
+import { resolution, useScreenCamera, viewSize } from '../ui/view';
 import { TEX } from '../world/Textures';
 import { deploy } from './LoadoutScene';
 
@@ -43,9 +44,10 @@ export class ResultScene extends Phaser.Scene {
   }
 
   create(data: ResultData): void {
-    const { width, height } = this.scale;
+    const { width, height } = viewSize(this);
     const cx = width / 2;
     this.cameras.main.setBackgroundColor('#0b0d10');
+    useScreenCamera(this);
     const secured = data.outcome === 'extracted';
     const title = data.tutorial && data.outcome === 'exit' ? { text: '練習終了', color: '#e6edf3' } : TITLES[data.outcome];
 
@@ -84,7 +86,7 @@ export class ResultScene extends Phaser.Scene {
 
   private label(x: number, y: number, text: string, size: number, color: string, bold = false): Phaser.GameObjects.Text {
     return this.add
-      .text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
+      .text(x, y, text, { resolution: resolution(), fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
       .setOrigin(0.5);
   }
 
