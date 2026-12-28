@@ -4,6 +4,7 @@ import type { ControlState } from '../input/TouchControls';
 import type { BulletTarget } from '../logic/Bullets';
 import { Weapon } from '../logic/Weapon';
 import { GUN_TEX, TEX } from '../world/Textures';
+import { Rig, turnToward } from './Rig';
 
 /**
  * プレイヤー。移動・向き・体力・茂みステルスを扱う。
@@ -18,11 +19,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
 
   /** 向き(ラジアン)。照準中は照準方向、それ以外は移動方向 */
   facing = 0;
+  /** 絵の向き。狙っている時は facing と同じで、歩く向きへ変わる時だけなめらかに回る */
+  shownFacing = 0;
+  private aimed = false;
   /** 茂みの中にいる */
   inBush = false;
   hp: number = PLAYER.hp;
 
-  private readonly gun: Phaser.GameObjects.Image;
+  readonly rig: Rig;
   private kick = 0;
   /** 最後に撃った・撃たれてからの時間 */
   private calmMs = 0;
@@ -30,7 +34,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   private fadeTween?: Phaser.Tweens.Tween;
 
   constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, x: number, y: number, weapon: WeaponDef) {
-    super(scene, x, y, TEX.player);
+    super(scene, x, y, TEX.shadow);
     this.weapon = new Weapon(weapon);
     layer.add(this);
     scene.physics.add.existing(this);
@@ -38,10 +42,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     const r = PLAYER.radius;
     this.body.setCircle(r, this.width / 2 - r, this.height / 2 - r);
     this.body.setCollideWorldBounds(true);
-    this.setDepth(10);
-
-    this.gun = scene.add.image(x, y, GUN_TEX[weapon.id]).setOrigin(1, 0.5).setDepth(10.5);
-    layer.add(this.gun);
+    this.rig = new Rig(layer, this, 'player', { texture: GUN_TEX[weapon.id], length: weapon.barrel });
+    this.rig.setDepth(10);
   }
 
   get alive(): boolean {
@@ -58,6 +60,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     const speed = PLAYER.speed * this.weapon.def.moveSpeedMul * c.moveMag;
     this.body.setVelocity(c.moveX * speed, c.moveY * speed);
 
+    this.aimed = c.aiming || autoAim !== null;
     if (c.aiming) {
       this.facing = Math.atan2(c.aimY, c.aimX);
     } else if (autoAim !== null) {
@@ -65,11 +68,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     } else if (c.moveMag > 0) {
       this.facing = Math.atan2(c.moveY, c.moveX);
     }
-    this.setRotation(this.facing);
   }
 
-  /** 時間経過による回復・反動の戻り */
+  /** 時間経過による回復・反動の戻り・脚の動き */
   tick(dtMs: number): void {
+    this.shownFacing = this.aimed ? this.facing : turnToward(this.shownFacing, this.facing, dtMs);
+    this.rig.walk(this.body.velocity.x, this.body.velocity.y, dtMs);
     this.calmMs += dtMs;
     this.revealMs -= dtMs;
     this.kick *= Math.exp((-FEEL.gunKickDecay * dtMs) / 1000);
@@ -91,17 +95,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   die(): void {
     this.body.stop();
     this.body.enable = false;
-    this.setVisible(false);
-    this.gun.setVisible(false);
+    for (const p of [this, ...this.rig.parts]) p.setVisible(false);
   }
 
-  /** 物理の移動が反映された後に呼び、銃を本体に追従させる */
-  syncGun(): void {
-    const d = this.weapon.def.barrel - this.kick;
-    this.gun
-      .setPosition(this.x + Math.cos(this.facing) * d, this.y + Math.sin(this.facing) * d)
-      .setRotation(this.facing)
-      .setAlpha(this.alpha);
+  /** 物理の移動が反映された後に呼び、体の絵を追従させる。room は、壁に入らずに銃を伸ばせる長さ */
+  syncRig(room: number): void {
+    const pull = Phaser.Math.Clamp(this.rig.reach(this.shownFacing) - room, 0, FEEL.gunPullMax);
+    this.rig.pose(this.shownFacing, { back: this.kick + pull });
   }
 
   /** 茂み判定の結果を受け取り、透明度を切り替える */

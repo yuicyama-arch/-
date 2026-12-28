@@ -12,6 +12,21 @@ export const WORLD = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// 描画の細かさ
+// ---------------------------------------------------------------------------
+export const RENDER = {
+  /** 見た目の 1px を、最大で何画素で描くか。これ以上は細かくしても見分けがつかず、重くなるだけ */
+  maxResolution: 3,
+  /** この時間の平均が slowFrameMs(50fps)より遅ければ、細かさを1段落とす */
+  sampleMs: 2000,
+  slowFrameMs: 20,
+  /** 落とした後の1フレームの時間がこの倍率まで縮まなければ、効果なしとして元に戻す */
+  worthRatio: 0.9,
+  /** これより長い途切れは、描画の重さとは関係ないので数えない */
+  ignoreFrameMs: 250,
+} as const;
+
+// ---------------------------------------------------------------------------
 // プレイヤー
 // ---------------------------------------------------------------------------
 export const PLAYER = {
@@ -222,7 +237,7 @@ export interface WeaponDef {
   quickPower: number;
   /** オートエイムのぶれ(度、±)。角度なので、遠い敵ほど外れやすくなる */
   tapError: number;
-  /** 銃口までの距離(px、自機の中心から)。見た目の銃の長さと弾道の描き始め */
+  /** 肩から銃口までの距離(px)。見た目の銃の長さと弾道の描き始め */
   barrel: number;
   /** 発砲時の銃の跳ね(px) */
   kick: number;
@@ -255,7 +270,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 6,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 24,
+    barrel: 56,
     kick: 4,
     flash: 1,
   },
@@ -283,7 +298,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 7,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 20,
+    barrel: 46,
     kick: 3,
     flash: 0.85,
   },
@@ -311,7 +326,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 5,
     chargeMs: 0,
     quickPower: 1,
-    barrel: 25,
+    barrel: 54,
     kick: 9,
     flash: 1.7,
   },
@@ -341,7 +356,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tapError: 4.5,
     chargeMs: 200,
     quickPower: 0.75,
-    barrel: 32,
+    barrel: 66,
     kick: 8,
     flash: 1.45,
   },
@@ -375,14 +390,70 @@ export const BULLET = {
   playerTracer: 46,
   enemyTracer: 16,
   sniperTracer: 110,
-  /** 敵の銃口までの距離(px、敵の中心から) */
-  enemyBarrel: 22,
 } as const;
 
 // ---------------------------------------------------------------------------
 // 敵
 // ---------------------------------------------------------------------------
 export type EnemyKind = 'grunt' | 'rusher' | 'marksman';
+
+/**
+ * キャラの絵の組み立て(px)。絵は右向き。shoulder(肩)・hip(腰)・scarf(首)は当たり判定の中心から見た位置、
+ * muzzle は肩から見た銃口、thigh と shin は太ももとすねの長さ、armSway は走る時に腕を振る角度(度)。
+ * 自機の銃口の x は、武器の barrel を使う
+ */
+export const RIGS = {
+  player: { shoulder: { x: -6, y: -3 }, muzzle: { x: 56, y: -1 }, hip: { x: -4.7, y: 12.3 }, thigh: 12.8, shin: 12.5, armSway: 0, scarf: { x: -5.3, y: -12.7 } },
+  grunt: { shoulder: { x: 0.5, y: 0 }, muzzle: { x: 40, y: -3.4 }, hip: { x: -3, y: 15 }, thigh: 13.5, shin: 13.1, armSway: 0 },
+  rusher: { shoulder: { x: -1.2, y: -1.7 }, muzzle: { x: 40, y: 0 }, hip: { x: -3, y: 13.3 }, thigh: 13.5, shin: 12.5, armSway: 9 },
+  marksman: { shoulder: { x: -1.2, y: 0.9 }, muzzle: { x: 63, y: -4.9 }, hip: { x: -3, y: 15.7 }, thigh: 13.5, shin: 13.1, armSway: 0 },
+} as const;
+
+export type RigKind = keyof typeof RIGS;
+
+/** 走る・歩く動き */
+export const GAIT = {
+  /** これより遅ければ止まっているとみなす速さと、全力で走る形になる速さ(px/s) */
+  minSpeed: 8,
+  runSpeed: 200,
+  /** 左右の足が1歩ずつ出る間に進む距離(px)。歩きと走り */
+  walkCycle: 44,
+  runCycle: 86,
+  /** 走りの足の振り幅(px)と、歩きでの割合、上下に進む時の割合 */
+  reach: 14,
+  walkStride: 0.5,
+  runStride: 1,
+  verticalStride: 0.65,
+  /** 1周期のうち、足が地面についている割合 */
+  stance: 0.42,
+  /** 足を持ち上げる高さ(px)、蹴る時にかかとが上がる角度と着地前につま先が上がる角度(度) */
+  lift: 8,
+  heelUp: 50,
+  toeUp: 18,
+  /** 足首からつま先までの長さ(px) */
+  toeLength: 9,
+  /** 腰から足首までの高さ(px)。小さいほど膝が曲がる */
+  hipHeight: 20.5,
+  /** 止まっている時の、前後の足の位置(px) */
+  restFront: 8,
+  restBack: -8,
+  /** 体の上下(px)と、進む方向へ傾く角度(度) */
+  bob: 1.3,
+  lean: 9,
+  /** 止まっている時の息の大きさ(px)と周期 */
+  breath: 0.5,
+  breathMs: 2400,
+  /** 走り始めと止まる時のなめらかさ(小さいほど素早い) */
+  easeMs: 70,
+  /** 狙っていない時に、銃の向きが変わるなめらかさ(小さいほど素早い) */
+  turnMs: 45,
+  /** スカーフの向きが変わる幅(度。大きいと首から離れて見える)となびく遅れ、はためく周期と角度(度) */
+  scarfSwing: 24,
+  scarfEaseMs: 140,
+  flutterMs: 420,
+  flutterIdle: 2,
+  flutterRun: 7,
+} as const;
 
 export interface EnemyDef {
   hp: number;
@@ -675,6 +746,8 @@ export const FEEL = {
 
   /** 自機の銃の跳ねが戻る速さ(1秒で e^-x) */
   gunKickDecay: 22,
+  /** 壁に近い時、銃口が壁に入らないよう銃を引く長さの上限(px) */
+  gunPullMax: 16,
 
   muzzleFlashMs: 45,
   hitFlashMs: 55,
@@ -687,6 +760,13 @@ export const FEEL = {
   corpseDistance: 95,
   corpseSpin: 300,
   corpseMs: 420,
+
+  /** 頭の上に出す表示(体力・発見の印)の高さ(px) */
+  overhead: 36,
+  /** ラッシャーの棍棒: 振りかぶる角度と振り下ろす角度(度)、元に戻る速さ(1秒で e^-x) */
+  clubRaise: 55,
+  clubStrike: 95,
+  clubDecay: 7,
 
   /** 近接の予告で膨らむ量(1 で2倍)と、振った跡の表示時間 */
   windupSwell: 0.35,

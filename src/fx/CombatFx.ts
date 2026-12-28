@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FEEL } from '../config/balance';
 import type { Bullet } from '../logic/Bullets';
+import { resolution } from '../ui/view';
 import { KILL_FX_TEX_SIZE, TEX } from '../world/Textures';
 
 const TINT = {
@@ -89,6 +90,7 @@ export class CombatFx {
     for (let i = 0; i < 20; i++) {
       const t = scene.add
         .text(0, 0, '', {
+          resolution: resolution(),
           fontFamily: 'system-ui, sans-serif',
           fontSize: '20px',
           fontStyle: 'bold',
@@ -215,18 +217,18 @@ export class CombatFx {
 
   /** 敵に発見された合図 */
   spotted(x: number, y: number): void {
-    this.popText(x, y - 26, '!', '#ffd84a', 1.3, 700);
+    this.popText(x, y - FEEL.overhead - 8, '!', '#ffd84a', 1.3, 700);
   }
 
   /** 物資を拾った時の「+12」 */
   collected(x: number, y: number, label: string, color: string): void {
-    this.popText(x + Phaser.Math.Between(-14, 14), y - 24, label, color, 0.85, 700);
+    this.popText(x + Phaser.Math.Between(-14, 14), y - FEEL.overhead, label, color, 0.85, 700);
   }
 
   /** 増援が現れる場所の印 */
   arrival(x: number, y: number): void {
     this.spray(this.blood, x, y, 0, 180, FEEL.killSparks);
-    this.popText(x, y - 26, '!', '#ff6a55', 1.4, 900);
+    this.popText(x, y - FEEL.overhead - 8, '!', '#ff6a55', 1.4, 900);
   }
 
   drawBullets(bullets: readonly Bullet[]): void {

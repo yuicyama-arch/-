@@ -5,6 +5,7 @@ import { levelPlan } from '../logic/Levels';
 import { MAX_LEVEL, WEAPON_IDS, nextStep, weaponAt } from '../logic/Upgrades';
 import { advanceWeapon, equipWeapon, loadSave, selectStage, type SaveData } from '../meta/Save';
 import { safeArea } from '../ui/safeArea';
+import { resolution, useScreenCamera, viewSize } from '../ui/view';
 import { GUN_TEX, TEX } from '../world/Textures';
 
 export interface RaidStartData {
@@ -62,6 +63,7 @@ export class LoadoutScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor('#0b0d10');
+    useScreenCamera(this);
     this.render(loadSave());
 
     const redraw = () => this.render(loadSave());
@@ -73,7 +75,7 @@ export class LoadoutScene extends Phaser.Scene {
   private render(save: SaveData, changed?: WeaponId): void {
     this.tweens.killAll();
     this.children.removeAll(true);
-    const { width, height } = this.scale;
+    const { width, height } = viewSize(this);
     const safe = safeArea();
     const left = Math.max(16, safe.left);
     const right = width - Math.max(16, safe.right);
@@ -169,7 +171,9 @@ export class LoadoutScene extends Phaser.Scene {
     const room = ch - 32 - ACTION_H - 12;
     // 銃は暗い色なので、明るい台の上に置く
     this.add.rectangle(x, top + room * 0.12, cw - 24, room * 0.21, 0x77828f).setAlpha(faded);
-    const gun = this.add.image(x, top + room * 0.12, GUN_TEX[id]).setScale(2.2).setAlpha(faded);
+    const gun = this.add.image(x, top + room * 0.12, GUN_TEX[id]).setAlpha(faded);
+    const gunScale = Math.min((cw - 40) / gun.width, (room * 0.19) / gun.height);
+    gun.setScale(gunScale);
 
     const barX = x0 + 32;
     const barW = cw - 24 - 32;
@@ -189,7 +193,7 @@ export class LoadoutScene extends Phaser.Scene {
     this.action(save, id, x, CARD_TOP + ch - ACTION_H / 2 - 8, cw - 16);
 
     if (changed) {
-      this.tweens.add({ targets: gun, scale: { from: 3.4, to: 2.2 }, duration: 260, ease: 'Back.easeOut' });
+      this.tweens.add({ targets: gun, scale: { from: gunScale * 1.5, to: gunScale }, duration: 260, ease: 'Back.easeOut' });
       const flash = this.add.rectangle(x, CARD_TOP + ch / 2, cw, ch, 0xffffff, 0.5);
       this.tweens.add({ targets: flash, alpha: 0, duration: 260, onComplete: () => flash.destroy() });
     }
@@ -237,7 +241,7 @@ export class LoadoutScene extends Phaser.Scene {
 
   private text(x: number, y: number, text: string, size: number, color: string, bold = false): Phaser.GameObjects.Text {
     return this.add
-      .text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
+      .text(x, y, text, { resolution: resolution(), fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color })
       .setOrigin(0.5);
   }
 }

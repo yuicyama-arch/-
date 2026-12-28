@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CONTROLS } from '../config/balance';
 import { loadSettings } from '../meta/Settings';
+import { viewSize } from '../ui/view';
 import { controlPosition, type ControlId, type ControlLayout } from './ControlLayout';
 import { VirtualStick } from './VirtualStick';
 
@@ -110,7 +111,8 @@ export class TouchControls {
 
   /** 設定された配置での中心位置。固定しないスティックでは、指を置く目安になる */
   position(id: ControlId): { x: number; y: number } {
-    return controlPosition(this.settings.layout, id, this.scene.scale.width, this.scene.scale.height);
+    const { width, height } = viewSize(this.scene);
+    return controlPosition(this.settings.layout, id, width, height);
   }
 
   get layout(): ControlLayout {
