@@ -696,7 +696,7 @@ export const SOUND = {
   warning: 0.5,
   alarm: 0.55,
   extractTick: 0.26,
-  extracted: 0.55,
+  extracted: 0.8,
   timeUp: 0.6,
   heartbeat: 0.8,
   count: 0.25,

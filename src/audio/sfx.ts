@@ -432,6 +432,11 @@ export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune, 
   });
 }
 
+/** 鳴っている途中の音を止める */
+export function stopSfx(scene: Phaser.Scene, name: SfxName): void {
+  for (const key of playable.get(name) ?? []) scene.sound.stopByKey(key);
+}
+
 /** 鳴らし続ける音。返り値を stop / destroy で止める。音声が使えなければ null */
 export function createLoop(scene: Phaser.Scene, name: SfxName): Phaser.Sound.BaseSound | null {
   const key = playable.get(name)?.[0];

@@ -199,15 +199,27 @@ def guns():
         layer([(far, t, 1) for t in (6.10, 10.74, 1.14)], 1.4, skip=0.12, even=0.4, at=0.008, high=5000))
 
 
-def clip(name, picks, *, fade=0.03, over=0):
+def clip(name, picks, *, fade=0.03, over=0, rise=0.002):
     """録音の一部をそのまま使う。picks は (録音, 始まりの秒, 長さ, 再生の速さ) の一覧。
-    over は山を抑える量(dB)で、短い音どうしの大きさをそろえる時に使う"""
+    over は山を抑える量(dB)で、短い音どうしの大きさをそろえる時に使う。rise はだんだん大きくする秒数"""
     for i, (file, at, seconds, rate) in enumerate(picks):
         data = load(file)
         seg = repitch(data[int(at * RATE) : int((at + seconds) * RATE)], rate)
-        head = int(0.002 * RATE)
+        head = int(rise * RATE)
         seg[:head] *= np.linspace(0, 1, head)
         save(f'{name}_{i}', limit(seg, over) if over else seg, fade=fade)
+
+
+def stack(name, seconds, over, *parts):
+    """短い録音を、時間をずらして並べる。parts は (録音, 始まりの秒, 長さ, 再生の速さ, 鳴らす秒, 大きさ, 下限のHz, 上限のHz)"""
+    mixed = np.zeros(int(seconds * RATE))
+    for file, at, length, rate, start, gain, low, high in parts:
+        seg = repitch(load(file)[int(at * RATE) : int((at + length) * RATE)], rate)
+        seg = band(seg / np.abs(seg).max(), low=low, high=high) * np.minimum(1, np.linspace(5, 0, len(seg)))
+        i = int(start * RATE)
+        n = min(len(seg), len(mixed) - i)
+        mixed[i : i + n] += seg[:n] * gain
+    save(name, limit(mixed, over), fade=0.05)
 
 
 def voices():
@@ -231,13 +243,25 @@ def handling():
     """銃声と一緒に鳴る音(命中・着弾・操作)と、脱出が決まるまでの音"""
     clip('hit', [('bfh/bfh1_hit_08.ogg', 0.0, 0.1, 1.0), ('hits/hit14.mp3.flac', 0.135, 0.11, 1.1), ('hits/hit16.mp3.flac', 0.277, 0.11, 1.1)], over=8)
     clip('wall', [('bfh/bfh1_rock_hit_01.ogg', 0.0, 0.06, 1.0), ('bfh/bfh1_hit_04.ogg', 0.08, 0.08, 1.0), ('bfh/bfh1_hit_09.ogg', 0.03, 0.06, 0.9)], fade=0.015)
-    clip('reloadStart', [('mech/assaultriflereload1_0.wav', 0.26, 0.16, 0.95)])
-    clip('reloadEnd', [('mech/assaultriflereload1_0.wav', 1.06, 0.32, 0.95)])
+    rifle, body, thud = 'reload/ec3.wav', 'bfh/bfh1_metal_hit_05.ogg', 'metal/thud2.wav'
+    # 弾倉を抜く「カチャ」
+    stack('reloadStart_0', 0.36, 5,
+        (rifle, 0.2, 0.2, 0.8, 0.0, 0.8, None, None),
+        (rifle, 0.41, 0.12, 0.8, 0.14, 0.7, None, None),
+        (body, 0.0, 0.2, 0.9, 0.14, 0.4, None, 2500))
+    # 弾倉を叩き込む「ガッ」と、遊底が閉じる「チャッ」
+    for i, bolt in enumerate((3.725, 3.265)):
+        stack(f'reloadEnd_{i}', 0.55, 8,
+            ('reload/clipload1.wav', 0.065, 0.19, 0.78, 0.0, 1.0, None, None),
+            (thud, 0.03, 0.25, 0.85, 0.0, 0.9, 120, 3000),
+            (rifle, bolt, 0.24, 0.8, 0.17, 1.0, None, None),
+            (body, 0.0, 0.2, 0.75, 0.255, 0.9, 120, 4000))
     clip('shell', [('ShotgunSounds/First Shell.mp3', 0.44, 0.2, 0.95), ('ShotgunSounds/Subsequent Shells.mp3', 1.1, 0.17, 0.95)])
     clip('charge', [('mech/reload.wav', 1.03, 0.26, 0.8)])
     clip('extractTick', [('metal/bing1.wav', 0.03, 0.4, 1.0)], fade=0.2)
     clip('count', [('bfh/bfh1_metal_hit_06.ogg', 0.0, 0.1, 1.0)])
-    clip('extracted', [('winjingle/WinNylon.wav', 0.0, 2.4, 1.26)], fade=0.4, over=5)
+    # シンバルの盛り上がりから一撃が来て、最後にもう一度決まる所まで
+    clip('extracted', [('epic/prod.wav', 5.6, 5.1, 1.0)], fade=1.4, over=2.5, rise=0.35)
 
 
 def kill():
