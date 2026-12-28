@@ -2,8 +2,9 @@ import Phaser from 'phaser';
 import { SOUND, type WeaponId } from '../config/balance';
 
 /**
- * 効果音は起動時に波形を計算し、Phaser の音声キャッシュへ登録する。
- * 音源ファイルに差し替える時は、同じキー名で load.audio すればよい(合成側は登録済みのキーを飛ばす)。
+ * 効果音は、音源ファイルがあればそれを使い、なければ起動時に波形を計算する。
+ * ファイルは src/assets/sfx/ に「音の名前_番号.mp3」で置く(例: shotAr_0.mp3)。
+ * 番号違いを置くと、鳴らすたびに選び分ける。
  */
 export const SFX = {
   shotAr: 'sfx_shot_ar',
@@ -107,7 +108,12 @@ function mix(gain: number, ...voices: Voice[]): Voice {
   return (t) => gain * voices.reduce((sum, v) => sum + v(t), 0);
 }
 
-const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }> = {
+interface VoiceSpec {
+  seconds: number;
+  make: (rate: number) => Voice;
+}
+
+const VOICES: Record<SfxName, VoiceSpec> = {
   shotAr: {
     seconds: 0.24,
     make: (rate) =>
@@ -284,26 +290,64 @@ const VOICES: Record<SfxName, { seconds: number; make: (rate: number) => Voice }
   },
 };
 
-export function generateSfx(scene: Phaser.Scene): void {
+/** 音源ファイルの、キャッシュのキーと URL */
+const FILES = Object.entries(
+  import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url', import: 'default' }),
+).map(([path, url]) => ({ key: path.replace(/^.*\/|\.mp3$/g, ''), url }));
+
+/** 音ごとの、再生できる波形のキー */
+const playable = new Map<SfxName, string[]>();
+
+/** 音源ファイルを読み込む。読めなかったものは、prepareSfx が合成音で補う */
+export function loadSfx(scene: Phaser.Scene): void {
+  // 回線が詰まっても、音のせいでゲームが始まらないことがないようにする
+  scene.load.maxRetries = 0;
+  const xhr = { responseType: 'arraybuffer', timeout: SOUND.loadTimeoutMs } as const;
+  for (const { key, url } of FILES) scene.load.audio(key, url, undefined, xhr);
+}
+
+/** MP3 の先頭に入る無音を切り詰める。残すと、撃ってから音が出るまで遅れる */
+function trimStart(ctx: BaseAudioContext, buffer: AudioBuffer): AudioBuffer {
+  const data = buffer.getChannelData(0);
+  const onset = data.findIndex((v) => Math.abs(v) > 0.02);
+  if (onset <= 0) return buffer;
+  const trimmed = ctx.createBuffer(1, data.length - onset, buffer.sampleRate);
+  trimmed.getChannelData(0).set(data.subarray(onset));
+  return trimmed;
+}
+
+/** 読み込んだファイルを整え、足りない音を合成して、すべての音を鳴らせるようにする */
+export function prepareSfx(scene: Phaser.Scene): void {
   // 音声が使えない環境では context がない。その場合は無音で続行する
   if (!(scene.sound instanceof Phaser.Sound.WebAudioSoundManager)) return;
   const ctx = scene.sound.context;
   const rate = ctx.sampleRate;
+  const { audio } = scene.cache;
 
-  for (const name of Object.keys(VOICES) as SfxName[]) {
-    const key = SFX[name];
-    if (scene.cache.audio.exists(key)) continue;
-    const { seconds, make } = VOICES[name];
-    const buffer = ctx.createBuffer(1, Math.ceil(rate * seconds), rate);
-    const data = buffer.getChannelData(0);
-    const voice = make(rate);
-    const fade = rate * 0.008;
-    for (let i = 0; i < data.length; i++) {
-      // tanh で潰して音圧を稼ぎ、末尾はノイズが乗らないよう絞る
-      data[i] = Math.tanh(voice(i / rate) * 1.4) * Math.min(1, (data.length - i) / fade);
+  for (const name of Object.keys(SFX) as SfxName[]) {
+    const recorded = FILES.map((f) => f.key).filter((key) => key.startsWith(`${name}_`) && audio.exists(key));
+    if (recorded.length > 0) {
+      for (const key of recorded) audio.add(key, trimStart(ctx, audio.get(key)));
+      playable.set(name, recorded);
+      continue;
     }
-    scene.cache.audio.add(key, buffer);
+    const data = renderVoice(rate, VOICES[name]);
+    const buffer = ctx.createBuffer(1, data.length, rate);
+    buffer.getChannelData(0).set(data);
+    audio.add(SFX[name], buffer);
+    playable.set(name, [SFX[name]]);
   }
+}
+
+function renderVoice(rate: number, { seconds, make }: VoiceSpec): Float32Array {
+  const data = new Float32Array(Math.ceil(rate * seconds));
+  const voice = make(rate);
+  const fade = rate * 0.008;
+  for (let i = 0; i < data.length; i++) {
+    // tanh で潰して音圧を稼ぎ、末尾はノイズが乗らないよう絞る
+    data[i] = Math.tanh(voice(i / rate) * 1.4) * Math.min(1, (data.length - i) / fade);
+  }
+  return data;
 }
 
 /**
@@ -335,26 +379,32 @@ export interface PlayOptions {
   gain?: number;
   /** 音程(セント)。省略時は毎回少しばらつかせる */
   detune?: number;
+  /** 左右の位置。-1 が左端、1 が右端 */
+  pan?: number;
 }
 
-/** 音ごとの、最後に鳴らした時刻 */
-const lastPlayed = new Map<SfxName, number>();
+/** 音ごとの、最後に鳴らした時刻と波形 */
+const lastPlayed = new Map<SfxName, { at: number; key: string }>();
 
-export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune }: PlayOptions = {}): void {
-  const key = SFX[name];
-  if (gain <= 0 || !scene.cache.audio.exists(key)) return;
+export function playSfx(scene: Phaser.Scene, name: SfxName, { gain = 1, detune, pan = 0 }: PlayOptions = {}): void {
+  const keys = playable.get(name);
+  if (gain <= 0 || !keys) return;
+  const last = lastPlayed.get(name);
   const now = performance.now();
-  if (now - (lastPlayed.get(name) ?? -Infinity) < SOUND.minGapMs) return;
-  lastPlayed.set(name, now);
+  if (last && now - last.at < SOUND.minGapMs) return;
+  // 同じ波形が続くと機械的に聞こえるので、直前とは違うものを選ぶ
+  const fresh = keys.filter((k) => k !== last?.key);
+  const key = Phaser.Utils.Array.GetRandom(fresh.length > 0 ? fresh : keys);
+  lastPlayed.set(name, { at: now, key });
   scene.sound.play(key, {
     volume: SOUND[name] * gain,
     detune: detune ?? (Math.random() * 2 - 1) * SOUND.detune,
+    pan,
   });
 }
 
 /** 鳴らし続ける音。返り値を stop / destroy で止める。音声が使えなければ null */
 export function createLoop(scene: Phaser.Scene, name: SfxName): Phaser.Sound.BaseSound | null {
-  const key = SFX[name];
-  if (!scene.cache.audio.exists(key)) return null;
-  return scene.sound.add(key, { loop: true, volume: SOUND[name] });
+  const key = playable.get(name)?.[0];
+  return key ? scene.sound.add(key, { loop: true, volume: SOUND[name] }) : null;
 }

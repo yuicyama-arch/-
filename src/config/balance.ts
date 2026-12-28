@@ -682,8 +682,8 @@ export const FEEL = {
 export const SOUND = {
   shotAr: 0.5,
   shotSmg: 0.42,
-  shotSg: 0.8,
-  shotDmr: 0.75,
+  shotSg: 0.9,
+  shotDmr: 0.9,
   shotEnemy: 0.42,
   shotSniper: 0.8,
   laser: 0.4,
@@ -713,8 +713,13 @@ export const SOUND = {
   deploy: 0.6,
   /** この距離(px)で敵の銃声が聞こえなくなる */
   hearRange: 900,
+  /** 横にこの距離(px)離れると、左右の振り分けが最大になる。最大でも片側だけにはしない(0〜1) */
+  panRange: 500,
+  panMax: 0.6,
   /** 同じ音を重ねない間隔。散弾が一斉に当たった時の音割れを防ぐ */
   minGapMs: 18,
+  /** 音源ファイルの読み込みを諦めて、合成音で始めるまでの時間 */
+  loadTimeoutMs: 6000,
   /** 全体の音量がこれを超えた分だけ、割れないように丸める(1 が上限) */
   softClipFrom: 0.6,
   /** 連射が単調にならないよう音程をばらつかせる幅(セント) */
