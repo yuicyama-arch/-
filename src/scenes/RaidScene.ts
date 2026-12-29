@@ -102,6 +102,8 @@ export class RaidScene extends Phaser.Scene {
   private readonly playerView: PlayerView = {
     screen: { left: 0, top: 0, right: 0, bottom: 0 }, x: 0, y: 0, hidden: false, inBush: false, aim: null, reloading: false, health: 1, vx: 0, vy: 0,
   };
+  /** 自機の、物理の前の1歩での位置と、実際に動いた速さ */
+  private readonly moved = { x: 0, y: 0, vx: 0, vy: 0 };
   private controls!: TouchControls;
   private fx!: CombatFx;
   private hud!: Hud;
@@ -165,6 +167,7 @@ export class RaidScene extends Phaser.Scene {
     this.shadows = new Shadows(this, this.worldLayer);
     const spawn = this.map.tileCenter(setup.spawn);
     this.player = new Player(this, this.worldLayer, this.shadows, spawn.x, spawn.y, weaponAt(data.weapon, save.weapons[data.weapon]));
+    Object.assign(this.moved, { x: spawn.x, y: spawn.y, vx: 0, vy: 0 });
     // 壁ではなく、マップの中央を向いて始める
     this.player.facing = Math.atan2(this.map.heightPx / 2 - spawn.y, this.map.widthPx / 2 - spawn.x);
     this.spawnEnemies(setup.squads);
@@ -213,7 +216,8 @@ export class RaidScene extends Phaser.Scene {
     });
   }
 
-  private keepOutOfWalls(): void {
+  /** delta は物理の1歩の秒数 */
+  private keepOutOfWalls(delta: number): void {
     for (const { body } of this.targets) {
       if (!body.enable) continue;
       const p = { x: body.center.x, y: body.center.y };
@@ -222,6 +226,9 @@ export class RaidScene extends Phaser.Scene {
       body.position.y += p.y - body.center.y;
       body.updateCenter();
     }
+    const { moved } = this;
+    const { x, y } = this.player.body.center;
+    Object.assign(moved, { x, y, vx: (x - moved.x) / delta, vy: (y - moved.y) / delta });
   }
 
   private setupCameras(): void {
@@ -639,8 +646,8 @@ export class RaidScene extends Phaser.Scene {
     const view = this.playerView;
     view.x = this.player.x;
     view.y = this.player.y;
-    view.vx = this.player.body.velocity.x;
-    view.vy = this.player.body.velocity.y;
+    view.vx = this.moved.vx;
+    view.vy = this.moved.vy;
     const active = this.player.alive && this.raid.outcome === null;
     view.inBush = active && this.player.concealed;
     view.hidden = !active || this.player.concealed;

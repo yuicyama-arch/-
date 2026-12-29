@@ -18,7 +18,7 @@ export interface PlayerView extends Point {
   health: number;
   /** プレイヤーの画面に映っている範囲(マップ上の座標) */
   readonly screen: { left: number; top: number; right: number; bottom: number };
-  /** 移動の速さ(px/s)。動く先を読むのに使う */
+  /** 実際に動いた速さ(px/s)。動く先を読むのに使う。壁に押し付けている間は、スティックを倒していても 0 になる */
   vx: number;
   vy: number;
 }
@@ -210,6 +210,14 @@ export abstract class EnemyBrain {
   protected loseSight(dtMs: number, self: Point): void {
     this.chase(dtMs, self, this.pace(this.def.combatSpeed));
     if (this.unseenMs >= ENEMY_AI.loseSightMs) this.enter('search');
+  }
+
+  /** 相手が今の動きを sec 秒続けた時に、動く分。壁の先までは読まない */
+  protected ahead(sec: number): Point {
+    if (sec === 0) return { x: 0, y: 0 };
+    const { x, y } = this.lastKnown;
+    const to = this.map.walk(this.lastKnown, this.seenVx * sec, this.seenVy * sec);
+    return { x: to.x - x, y: to.y - y };
   }
 
   private onScreen(self: Point, { screen }: PlayerView): boolean {
@@ -484,7 +492,8 @@ class GruntBrain extends EnemyBrain {
     const sweep = (this.burstLeft - this.rng()) / this.burstSize;
     const ratio = skills.sharp ? GRUNT.sharpMin + (GRUNT.sharpMax - GRUNT.sharpMin) * sweep : this.between(GRUNT.leadMin, GRUNT.leadMax);
     const lead = skills.lead ? ratio * flight : 0;
-    const aim = Math.atan2(dy + this.seenVy * lead, dx + this.seenVx * lead);
+    const ahead = this.ahead(lead);
+    const aim = Math.atan2(dy + ahead.y, dx + ahead.x);
     this.intent.action = 'shoot';
     this.intent.angle = aim + ((this.rng() * 2 - 1) * GRUNT.spread * this.threat.spread * spreadMul * DEG) / 2;
     this.intent.range = dist;
@@ -631,7 +640,8 @@ class RusherBrain extends EnemyBrain {
     }
     // 逃げる先を読む。向かってくる相手や、近い相手には、ほとんどずれない
     const lead = this.threat.skills.intercept ? Math.min(RUSHER.interceptMs / 1000, dist / this.pace(this.def.combatSpeed)) : 0;
-    let heading = Math.atan2(dy + this.seenVy * lead, dx + this.seenVx * lead);
+    const ahead = this.ahead(lead);
+    let heading = Math.atan2(dy + ahead.y, dx + ahead.x);
     if (this.threat.skills.weave && dist > RUSHER.weaveUntil) {
       this.weaveMs += dtMs;
       heading += Math.sin((this.weaveMs / RUSHER.weaveMs) * Math.PI * 2) * RUSHER.weaveAngle * DEG;
@@ -683,8 +693,9 @@ class MarksmanBrain extends EnemyBrain {
         // 撃つのは狙いを固定した後なので、その間に動く分も見越す
         const flight = MARKSMAN.lockMs / 1000 + dist / (MARKSMAN.bulletSpeed * this.threat.bulletSpeed);
         const lead = this.leading ? MARKSMAN.predict * flight : 0;
-        const ax = dx + this.seenVx * lead;
-        const ay = dy + this.seenVy * lead;
+        const ahead = this.ahead(lead);
+        const ax = dx + ahead.x;
+        const ay = dy + ahead.y;
         laser.angle = Math.atan2(ay, ax);
         laser.range = Math.hypot(ax, ay) || 1;
         this.facing = laser.angle;
