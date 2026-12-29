@@ -300,7 +300,7 @@ export abstract class EnemyBrain {
   }
 
   /** 照準線を向けられ続けたら、線から離れる側へ短く跳ぶ。避けている間は true */
-  protected stepDodge(dtMs: number, self: Point, player: PlayerView, dist: number): boolean {
+  protected stepDodge(dtMs: number, self: Point, player: PlayerView, dist: number, speed: number): boolean {
     if (!this.threat.skills.dodge) return false;
     if (this.dodgeMs > 0) {
       this.dodgeMs -= dtMs;
@@ -314,7 +314,7 @@ export abstract class EnemyBrain {
 
     // 線から離れる側が壁なら、反対側へ
     const away = player.aim + (Math.PI / 2) * (aside >= 0 ? 1 : -1);
-    const step = (ENEMY_AI.dodgeSpeed * ENEMY_AI.dodgeMs) / 1000 + this.def.radius;
+    const step = (speed * ENEMY_AI.dodgeMs) / 1000 + this.def.radius;
     const open = [away, away + Math.PI].find((a) => this.map.hasLineOfSight(self.x, self.y, self.x + Math.cos(a) * step, self.y + Math.sin(a) * step));
     this.aimedMs = 0;
     this.dodgeRestMs = ENEMY_AI.dodgeRestMs;
@@ -400,9 +400,9 @@ class GruntBrain extends EnemyBrain {
     const dy = this.lastKnown.y - self.y;
     const dist = Math.hypot(dx, dy) || 1;
     this.turnTo(Math.atan2(dy, dx), dtMs);
-    if (this.stepDodge(dtMs, self, player, dist)) {
-      this.intent.vx = Math.cos(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
-      this.intent.vy = Math.sin(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
+    if (this.stepDodge(dtMs, self, player, dist, GRUNT.dodgeSpeed)) {
+      this.intent.vx = Math.cos(this.dodgeAngle) * GRUNT.dodgeSpeed;
+      this.intent.vy = Math.sin(this.dodgeAngle) * GRUNT.dodgeSpeed;
     } else if (!flanking) {
       this.strafe(dtMs, dx / dist, dy / dist, dist);
     }
@@ -604,9 +604,9 @@ class RusherBrain extends EnemyBrain {
     const speed = this.pace(this.def.combatSpeed) * (this.sensesChance(player) ? RUSHER.pressSpeedMul : 1);
     this.intent.vx = Math.cos(heading) * speed;
     this.intent.vy = Math.sin(heading) * speed;
-    if (this.stepDodge(dtMs, self, player, dist)) {
-      this.intent.vx += Math.cos(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
-      this.intent.vy += Math.sin(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
+    if (this.stepDodge(dtMs, self, player, dist, RUSHER.dodgeSpeed)) {
+      this.intent.vx += Math.cos(this.dodgeAngle) * RUSHER.dodgeSpeed;
+      this.intent.vy += Math.sin(this.dodgeAngle) * RUSHER.dodgeSpeed;
     }
   }
 }
