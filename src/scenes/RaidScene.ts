@@ -444,6 +444,7 @@ export class RaidScene extends Phaser.Scene {
       this.hud.showBanner('警報! 敵が来る', '#ff6a55', EXTRACT.alarmMs - 300);
       if (this.tutorial) this.hud.setGuide('扉が開くまで、敵をしのぐ');
       playSfx(this, 'siren', { detune: 0 });
+      this.rallyToGate();
     }
     if (e.waveCalled !== null) this.callWave(e.waveCalled);
     // 3・2・1 を同じ調子で鳴らし、0 で扉が開く。ほかの合図は重ねない
@@ -495,19 +496,33 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
-  /** 扉の近くで、歩いて来られる床を選ぶ。自機のそばを避けるのを最優先に、ほかの敵と間隔が取れる所を選ぶ */
-  private waveSpot(): { x: number; y: number } | null {
+  /** 残っている敵を全員、扉の近くへ向かわせる。固まらないよう、行き先は1体ずつ別のマスにする */
+  private rallyToGate(): void {
+    const posts = Phaser.Utils.Array.Shuffle(this.gateFloor().filter((p) => this.nav.findPath(p, this.player).length > 0));
+    if (posts.length === 0) return;
+    this.enemies.forEach((e, i) => e.brain.rally(posts[i % posts.length]));
+  }
+
+  /** 扉の近くの床のマス(中心の座標) */
+  private gateFloor(): { x: number; y: number }[] {
     const { x, y } = this.gate.center;
-    const spots: { x: number; y: number; clear: number; gap: number }[] = [];
+    const floor: { x: number; y: number }[] = [];
     for (let ty = 0; ty < this.map.height; ty++) {
       for (let tx = 0; tx < this.map.width; tx++) {
         const p = this.map.tileCenter({ tx, ty });
-        if (Math.hypot(p.x - x, p.y - y) > EXTRACT.waveFromGate || this.map.isWall(tx, ty) || this.map.isGateAt(p.x, p.y)) continue;
-        const clear = Math.min(1, Math.hypot(p.x - this.player.x, p.y - this.player.y) / EXTRACT.waveFromPlayer);
-        const gap = Math.min(EXTRACT.waveSpacing, ...this.enemies.map((o) => Math.hypot(o.x - p.x, o.y - p.y)));
-        spots.push({ ...p, clear, gap });
+        if (Math.hypot(p.x - x, p.y - y) <= EXTRACT.waveFromGate && !this.map.isWall(tx, ty) && !this.map.isGateAt(p.x, p.y)) floor.push(p);
       }
     }
+    return floor;
+  }
+
+  /** 扉の近くで、歩いて来られる床を選ぶ。自機のそばを避けるのを最優先に、ほかの敵と間隔が取れる所を選ぶ */
+  private waveSpot(): { x: number; y: number } | null {
+    const spots = this.gateFloor().map((p) => ({
+      ...p,
+      clear: Math.min(1, Math.hypot(p.x - this.player.x, p.y - this.player.y) / EXTRACT.waveFromPlayer),
+      gap: Math.min(EXTRACT.waveSpacing, ...this.enemies.map((o) => Math.hypot(o.x - p.x, o.y - p.y))),
+    }));
     // 同じマスに2体は重ねない
     const free = (s: { gap: number }) => Number(s.gap >= this.map.tileSize);
     // 経路探索は重いので、最初に見つかった所で止める
