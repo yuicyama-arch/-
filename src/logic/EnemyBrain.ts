@@ -9,6 +9,13 @@ export type EnemyState = 'patrol' | 'alert' | 'combat' | 'search';
 export interface PlayerView extends Point {
   /** 茂みに隠れている、または倒れているなど、視認できない状態 */
   hidden: boolean;
+  /** 茂みに隠れている(hidden のうち、近づけば気づけるもの) */
+  inBush: boolean;
+  /** 照準線を出している向き(ラジアン)。出していなければ null */
+  aim: number | null;
+  reloading: boolean;
+  /** 残り HP の割合 0〜1 */
+  health: number;
   /** 移動の速さ(px/s)。動く先を読むのに使う */
   vx: number;
   vy: number;
@@ -71,6 +78,11 @@ export abstract class EnemyBrain {
   windup = 0;
 
   protected readonly lastKnown: Point;
+  /** 照準線を向けられ続けている時間、避けている残り時間、次に避けられるまでの時間 */
+  private aimedMs = 0;
+  private dodgeMs = 0;
+  private dodgeRestMs = 0;
+  protected dodgeAngle = 0;
   /** 自分の位置(仲間が立ち位置を決めるのに使う) */
   readonly at: Point;
   protected stateMs = 0;
@@ -79,6 +91,9 @@ export abstract class EnemyBrain {
   private repathMs = 0;
   private waitMs: number;
   protected strafeDir: 1 | -1 = 1;
+  /** 相手の速さを、少し前からならしたもの */
+  protected seenVx = 0;
+  protected seenVy = 0;
 
   constructor(
     protected readonly def: EnemyDef,
@@ -117,6 +132,9 @@ export abstract class EnemyBrain {
       this.lastKnown.x = player.x;
       this.lastKnown.y = player.y;
       this.unseenMs = 0;
+      const smooth = Math.min(1, dtMs / GRUNT.leadSmoothMs);
+      this.seenVx += (player.vx - this.seenVx) * smooth;
+      this.seenVy += (player.vy - this.seenVy) * smooth;
       if (this.threat.skills.flank) this.report(player);
     } else {
       this.unseenMs += dtMs;
@@ -152,6 +170,8 @@ export abstract class EnemyBrain {
     this.repathMs = 0;
     this.laser = null;
     this.windup = 0;
+    this.aimedMs = 0;
+    this.dodgeMs = 0;
     if (state === 'combat') this.beginCombat();
   }
 
@@ -170,13 +190,16 @@ export abstract class EnemyBrain {
 
   /** 見失った時の動き。しばらく見えなければ捜索に移る */
   protected loseSight(dtMs: number, self: Point): void {
-    this.chase(dtMs, self, this.def.combatSpeed);
+    this.chase(dtMs, self, this.pace(this.def.combatSpeed));
     if (this.unseenMs >= ENEMY_AI.loseSightMs) this.enter('search');
   }
 
   private canSee(self: Point, p: PlayerView): boolean {
-    if (p.hidden) return false;
     const dist = Math.hypot(p.x - self.x, p.y - self.y);
+    if (p.hidden) {
+      const hunting = p.inBush && this.threat.skills.hunt && this.state !== 'patrol' && dist <= ENEMY_AI.huntRange;
+      if (!hunting) return false;
+    }
     const engaged = this.state === 'combat' || this.state === 'alert';
     if (dist > (engaged ? this.def.loseRange : this.def.sightRange)) return false;
     if (!engaged && dist > ENEMY_AI.senseRange) {
@@ -200,13 +223,13 @@ export abstract class EnemyBrain {
       }
       return;
     }
-    this.followPath(dtMs, self, this.def.patrolSpeed);
+    this.followPath(dtMs, self, this.pace(this.def.patrolSpeed));
   }
 
   /** 最後に見た地点へ行き、見回して、いなければ巡回に戻る */
   protected search(dtMs: number, self: Point): void {
     const near = Math.hypot(this.lastKnown.x - self.x, this.lastKnown.y - self.y) < this.map.tileSize;
-    if (!near && this.chase(dtMs, self, this.def.searchSpeed)) {
+    if (!near && this.chase(dtMs, self, this.pace(this.def.searchSpeed))) {
       this.stateMs = 0;
       return;
     }
@@ -276,6 +299,41 @@ export abstract class EnemyBrain {
     return found;
   }
 
+  /** 照準線を向けられ続けたら、線から離れる側へ短く跳ぶ。避けている間は true */
+  protected stepDodge(dtMs: number, self: Point, player: PlayerView, dist: number): boolean {
+    if (!this.threat.skills.dodge) return false;
+    if (this.dodgeMs > 0) {
+      this.dodgeMs -= dtMs;
+      return true;
+    }
+    this.dodgeRestMs -= dtMs;
+    const off = player.aim === null ? Math.PI : wrapAngle(this.angleTo(player, self) - player.aim);
+    const aside = Math.sin(off) * dist;
+    this.aimedMs = Math.abs(off) < Math.PI / 2 && Math.abs(aside) < ENEMY_AI.dodgeWidth ? this.aimedMs + dtMs : 0;
+    if (player.aim === null || this.dodgeRestMs > 0 || this.aimedMs < ENEMY_AI.dodgeReactMs) return false;
+
+    // 線から離れる側が壁なら、反対側へ
+    const away = player.aim + (Math.PI / 2) * (aside >= 0 ? 1 : -1);
+    const step = (ENEMY_AI.dodgeSpeed * ENEMY_AI.dodgeMs) / 1000 + this.def.radius;
+    const open = [away, away + Math.PI].find((a) => this.map.hasLineOfSight(self.x, self.y, self.x + Math.cos(a) * step, self.y + Math.sin(a) * step));
+    this.aimedMs = 0;
+    this.dodgeRestMs = ENEMY_AI.dodgeRestMs;
+    if (open === undefined) return false;
+    this.dodgeAngle = open;
+    this.dodgeMs = ENEMY_AI.dodgeMs;
+    return true;
+  }
+
+  /** 畳みかける好機(相手がリロード中か、弱っている) */
+  protected sensesChance(player: PlayerView): boolean {
+    return this.threat.skills.press && (player.reloading || player.health < ENEMY_AI.weakHp);
+  }
+
+  /** レベルに合わせた移動の速さ */
+  protected pace(speed: number): number {
+    return speed * this.threat.speed;
+  }
+
   protected angleTo(a: Point, b: Point): number {
     return Math.atan2(b.y - a.y, b.x - a.x);
   }
@@ -285,14 +343,11 @@ export abstract class EnemyBrain {
   }
 }
 
-/** グラント: 距離を保ち、横に動きながら短い連射を繰り返す。覚えた動きに応じて、先読み・回り込み・壁に隠れるを加える */
+/** グラント: 距離を保ち、横に動きながら短い連射を繰り返す。覚えた動き(EnemySkill)に応じて、立ち回りを加える */
 class GruntBrain extends EnemyBrain {
   private strafeMs = 0;
   private burstLeft = 0;
   private burstMs = 0;
-  /** 相手の速さを、少し前からならしたもの */
-  private seenVx = 0;
-  private seenVy = 0;
   /** 隠れに行く場所。隠れている間だけ値が入る */
   private cover: Point | null = null;
   private coverLeftMs = 0;
@@ -301,10 +356,19 @@ class GruntBrain extends EnemyBrain {
   private flankMs = 0;
   private flankedMs = 0;
 
+  private get burstSize(): number {
+    return Math.round(GRUNT.burstCount * this.threat.burst);
+  }
+
+  /** 相手を見て撃ち合っている(仲間の知らせで居場所を知っている時も含む) */
+  get engaging(): boolean {
+    return this.state === 'combat' && this.unseenMs === 0;
+  }
+
   protected beginCombat(): void {
     // 小隊の全員が同時に撃ち始めないようにずらす
-    this.burstLeft = GRUNT.burstCount;
-    this.burstMs = this.between(0, GRUNT.burstPauseMinMs / 2);
+    this.burstLeft = this.burstSize;
+    this.burstMs = this.between(0, GRUNT.burstPauseMinMs / 2) * this.threat.interval;
     this.strafeMs = 0;
     this.cover = null;
     this.flankGoal = null;
@@ -313,9 +377,9 @@ class GruntBrain extends EnemyBrain {
   }
 
   protected combat(dtMs: number, self: Point, visible: boolean, player: PlayerView): void {
-    const smooth = Math.min(1, dtMs / GRUNT.leadSmoothMs);
-    this.seenVx += (player.vx - this.seenVx) * smooth;
-    this.seenVy += (player.vy - this.seenVy) * smooth;
+    const pressing = visible && this.sensesChance(player);
+    if (pressing) this.burstMs = Math.min(this.burstMs, GRUNT.burstPauseMinMs * this.threat.interval * GRUNT.pressPauseMul);
+    if (this.cover && pressing) this.leaveCover();
     if (this.cover) {
       this.burstMs -= dtMs;
       this.hide(dtMs, self, visible, this.cover);
@@ -323,6 +387,11 @@ class GruntBrain extends EnemyBrain {
     }
     const flanking = this.stepFlank(dtMs, self, visible);
     if (!visible) {
+      if (this.blindFire(dtMs, self)) return;
+      if (this.sensesChance(player) && this.unseenMs < GRUNT.pressChaseMs) {
+        this.moveTo(dtMs, self, this.lastKnown, this.pace(GRUNT.pressSpeed));
+        return;
+      }
       if (!flanking) this.loseSight(dtMs, self);
       else if (this.unseenMs >= ENEMY_AI.loseSightMs) this.enter('search');
       return;
@@ -331,40 +400,73 @@ class GruntBrain extends EnemyBrain {
     const dy = this.lastKnown.y - self.y;
     const dist = Math.hypot(dx, dy) || 1;
     this.turnTo(Math.atan2(dy, dx), dtMs);
-    if (!flanking) this.strafe(dtMs, dx / dist, dy / dist, dist);
+    if (this.stepDodge(dtMs, self, player, dist)) {
+      this.intent.vx = Math.cos(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
+      this.intent.vy = Math.sin(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
+    } else if (!flanking) {
+      this.strafe(dtMs, dx / dist, dy / dist, dist);
+    }
     this.burstMs -= dtMs;
     if (this.burstMs <= 0 && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, flanking);
   }
 
+  /** 相手が茂みに逃げ込んだら、しばらくその茂みに撃ち込む。撃ち込んでいる間は true */
+  private blindFire(dtMs: number, self: Point): boolean {
+    const { x, y } = this.lastKnown;
+    if (!this.threat.skills.hunt || this.unseenMs > GRUNT.blindFireMs) return false;
+    if (!this.map.isBushAt(x, y) || !this.map.hasLineOfSight(self.x, self.y, x, y)) return false;
+    const dx = x - self.x;
+    const dy = y - self.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    this.turnTo(Math.atan2(dy, dx), dtMs);
+    this.strafe(dtMs, dx / dist, dy / dist, dist);
+    this.burstMs -= dtMs;
+    if (this.burstMs <= 0 && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, true, GRUNT.blindSpreadMul);
+    return true;
+  }
+
   private strafe(dtMs: number, nx: number, ny: number, dist: number): void {
+    const { dodge: nimble, spacing } = this.threat.skills;
     this.strafeMs -= dtMs;
     if (this.strafeMs <= 0) {
       this.strafeDir = this.rng() < 0.5 ? 1 : -1;
-      this.strafeMs = this.between(GRUNT.strafeMinMs, GRUNT.strafeMaxMs);
+      this.strafeMs = this.between(GRUNT.strafeMinMs, GRUNT.strafeMaxMs) * (nimble ? GRUNT.dodgeSwitchMul : 1);
     }
-    const forward = dist > GRUNT.keepMax ? 1 : dist < GRUNT.keepMin ? -1 : 0;
+    const [near, far] = spacing ? [GRUNT.spacingMin, GRUNT.spacingMax] : [GRUNT.keepMin, GRUNT.keepMax];
+    const forward = dist > far ? 1 : dist < near ? -1 : 0;
     const mx = nx * forward - ny * this.strafeDir * GRUNT.strafeWeight;
     const my = ny * forward + nx * this.strafeDir * GRUNT.strafeWeight;
     const len = Math.hypot(mx, my);
-    this.intent.vx = (mx / len) * this.def.combatSpeed;
-    this.intent.vy = (my / len) * this.def.combatSpeed;
+    const speed = this.pace(this.def.combatSpeed) * (nimble ? GRUNT.dodgeStrafeMul : 1);
+    this.intent.vx = (mx / len) * speed;
+    this.intent.vy = (my / len) * speed;
   }
 
-  private shoot(self: Point, dx: number, dy: number, dist: number, flanking: boolean): void {
+  /** moving は、隠れずに動き続ける時に true */
+  private shoot(self: Point, dx: number, dy: number, dist: number, moving: boolean, spreadMul = 1): void {
     // 1発ごとに見越す量を変える。まっすぐ動き続けると当たり、向きを変えれば避けられる
-    const lead = this.threat.skills.lead ? (this.between(GRUNT.leadMin, GRUNT.leadMax) * dist) / GRUNT.bulletSpeed : 0;
+    const flight = dist / (GRUNT.bulletSpeed * this.threat.bulletSpeed);
+    const { skills } = this.threat;
+    const sweep = (this.burstLeft - this.rng()) / this.burstSize;
+    const ratio = skills.sharp ? GRUNT.sharpMin + (GRUNT.sharpMax - GRUNT.sharpMin) * sweep : this.between(GRUNT.leadMin, GRUNT.leadMax);
+    const lead = skills.lead ? ratio * flight : 0;
     const aim = Math.atan2(dy + this.seenVy * lead, dx + this.seenVx * lead);
     this.intent.action = 'shoot';
-    this.intent.angle = aim + ((this.rng() * 2 - 1) * GRUNT.spread * DEG) / 2;
+    this.intent.angle = aim + ((this.rng() * 2 - 1) * GRUNT.spread * this.threat.spread * spreadMul * DEG) / 2;
     this.intent.range = dist;
     this.burstLeft--;
     if (this.burstLeft > 0) {
       this.burstMs = GRUNT.burstIntervalMs;
       return;
     }
-    this.burstLeft = GRUNT.burstCount;
+    this.burstLeft = this.burstSize;
     this.burstMs = this.between(GRUNT.burstPauseMinMs, GRUNT.burstPauseMaxMs) * this.threat.interval;
-    if (this.threat.skills.cover && !flanking) this.takeCover(self);
+    if (skills.cover && !moving && this.covered()) this.takeCover(self);
+  }
+
+  /** 自分が隠れている間に、代わりに撃つ仲間がいるか。全員が隠れると、相手が休めてしまう */
+  private covered(): boolean {
+    return this.squad.brains.some((b) => b !== this && b instanceof GruntBrain && b.engaging && !b.cover);
   }
 
   /** 近くに、相手から見えない床があれば隠れに行く */
@@ -374,30 +476,38 @@ class GruntBrain extends EnemyBrain {
     if (spots.length === 0) return;
     const far = (p: Point) => Math.hypot(p.x - self.x, p.y - self.y);
     this.cover = spots.reduce((a, b) => (far(b) < far(a) ? b : a));
-    this.coverLeftMs = GRUNT.coverMs;
+    this.coverLeftMs = Math.min(GRUNT.coverMs, this.burstMs);
     this.dropPath();
   }
 
   private hide(dtMs: number, self: Point, visible: boolean, cover: Point): void {
     this.coverLeftMs -= dtMs;
-    const moving = this.moveTo(dtMs, self, cover, GRUNT.coverSpeed, false);
+    const moving = this.moveTo(dtMs, self, cover, this.pace(GRUNT.coverSpeed), false);
     this.turnTo(this.angleTo(self, this.lastKnown), dtMs);
     // 時間が来たか、回り込まれて丸見えなら、出て撃ち合う
     if (this.coverLeftMs > 0 && (moving || !visible)) return;
+    this.leaveCover();
+  }
+
+  private leaveCover(): void {
     this.cover = null;
     this.unseenMs = 0;
-    this.burstMs = Math.max(this.burstMs, GRUNT.peekMs);
+    this.burstMs = Math.max(this.burstMs, GRUNT.peekMs * this.threat.interval);
     this.dropPath();
   }
 
-  /** 小隊のうち1体が、仲間と違う方向へ回り込む。回り込みの移動中なら true */
+  /** 小隊のうち1体(挟み撃ちを覚えたら2体で両側から)が、仲間と違う方向へ回り込む。回り込みの移動中なら true */
   private stepFlank(dtMs: number, self: Point, visible: boolean): boolean {
     const { brains } = this.squad;
-    if (!this.threat.skills.flank || this.flankedMs >= GRUNT.flankMaxMs || brains.find((b) => b instanceof GruntBrain) !== this) return false;
+    const { flank, pincer } = this.threat.skills;
+    if (!flank || this.flankedMs >= GRUNT.flankMaxMs) return false;
+    const flankers = brains.filter((b) => b instanceof GruntBrain).slice(0, pincer ? 2 : 1);
+    const order = flankers.indexOf(this);
+    if (order < 0) return false;
     let mx = 0;
     let my = 0;
     for (const b of brains) {
-      if (b === this || b.state !== 'combat') continue;
+      if (flankers.includes(b as GruntBrain) || b.state !== 'combat') continue;
       const a = this.angleTo(this.lastKnown, b.at);
       mx += Math.cos(a);
       my += Math.sin(a);
@@ -415,10 +525,10 @@ class GruntBrain extends EnemyBrain {
     this.flankedMs += dtMs;
     if (this.flankMs <= 0) {
       this.flankMs = GRUNT.flankRetargetMs;
-      this.flankGoal = this.pickFlank(self, off >= 0 ? 1 : -1);
+      this.flankGoal = this.pickFlank(self, pincer ? (order === 0 ? 1 : -1) : off >= 0 ? 1 : -1);
       this.dropPath();
     }
-    return this.flankGoal !== null && this.moveTo(dtMs, self, this.flankGoal, GRUNT.flankSpeed, !visible);
+    return this.flankGoal !== null && this.moveTo(dtMs, self, this.flankGoal, this.pace(GRUNT.flankSpeed), !visible);
   }
 
   /** 相手との距離を保ったまま、周りを side の向きへ少し進んだ場所。相手の目の前を横切らないように円を描く */
@@ -449,7 +559,7 @@ class RusherBrain extends EnemyBrain {
     this.weaveMs = this.between(0, RUSHER.weaveMs);
   }
 
-  protected combat(dtMs: number, self: Point, visible: boolean): void {
+  protected combat(dtMs: number, self: Point, visible: boolean, player: PlayerView): void {
     if (this.recoverMs > 0) {
       this.recoverMs -= dtMs;
       return;
@@ -464,8 +574,8 @@ class RusherBrain extends EnemyBrain {
       this.windupMs -= dtMs;
       this.windup = 1 - Math.max(0, this.windupMs) / RUSHER.windupMs;
       if (this.windupMs > 0) {
-        this.intent.vx = Math.cos(this.facing) * RUSHER.lungeSpeed;
-        this.intent.vy = Math.sin(this.facing) * RUSHER.lungeSpeed;
+        this.intent.vx = Math.cos(this.facing) * this.pace(RUSHER.lungeSpeed);
+        this.intent.vy = Math.sin(this.facing) * this.pace(RUSHER.lungeSpeed);
         return;
       }
       this.windup = 0;
@@ -484,13 +594,20 @@ class RusherBrain extends EnemyBrain {
       this.windupMs = RUSHER.windupMs;
       return;
     }
-    let heading = Math.atan2(dy, dx);
+    // 逃げる先を読む。向かってくる相手や、近い相手には、ほとんどずれない
+    const lead = this.threat.skills.intercept ? Math.min(RUSHER.interceptMs / 1000, dist / this.pace(this.def.combatSpeed)) : 0;
+    let heading = Math.atan2(dy + this.seenVy * lead, dx + this.seenVx * lead);
     if (this.threat.skills.weave && dist > RUSHER.weaveUntil) {
       this.weaveMs += dtMs;
       heading += Math.sin((this.weaveMs / RUSHER.weaveMs) * Math.PI * 2) * RUSHER.weaveAngle * DEG;
     }
-    this.intent.vx = Math.cos(heading) * this.def.combatSpeed;
-    this.intent.vy = Math.sin(heading) * this.def.combatSpeed;
+    const speed = this.pace(this.def.combatSpeed) * (this.sensesChance(player) ? RUSHER.pressSpeedMul : 1);
+    this.intent.vx = Math.cos(heading) * speed;
+    this.intent.vy = Math.sin(heading) * speed;
+    if (this.stepDodge(dtMs, self, player, dist)) {
+      this.intent.vx += Math.cos(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
+      this.intent.vy += Math.sin(this.dodgeAngle) * ENEMY_AI.dodgeSpeed;
+    }
   }
 }
 
@@ -500,6 +617,8 @@ class MarksmanBrain extends EnemyBrain {
   private cooldownMs = 0;
   /** 次に撃つ場所。移っている間だけ値が入る */
   private nextSpot: Point | null = null;
+  /** 今回は動く先を狙う */
+  private leading = false;
 
   protected beginCombat(): void {
     this.aimMs = 0;
@@ -517,16 +636,22 @@ class MarksmanBrain extends EnemyBrain {
     if (this.laser) {
       const { laser } = this;
       this.aimMs += dtMs;
-      laser.progress = Math.min(1, this.aimMs / MARKSMAN.aimMs);
-      laser.locked = this.aimMs >= MARKSMAN.aimMs - MARKSMAN.lockMs;
+      const aimMs = MARKSMAN.aimMs * this.threat.aim;
+      laser.progress = Math.min(1, this.aimMs / aimMs);
+      laser.locked = this.aimMs >= aimMs - MARKSMAN.lockMs;
       if (!laser.locked) {
         if (this.unseenMs > MARKSMAN.holdUnseenMs) {
           this.laser = null;
           return;
         }
-        this.facing = toPlayer;
-        laser.angle = toPlayer;
-        laser.range = dist;
+        // 撃つのは狙いを固定した後なので、その間に動く分も見越す
+        const flight = MARKSMAN.lockMs / 1000 + dist / (MARKSMAN.bulletSpeed * this.threat.bulletSpeed);
+        const lead = this.leading ? MARKSMAN.predict * flight : 0;
+        const ax = dx + this.seenVx * lead;
+        const ay = dy + this.seenVy * lead;
+        laser.angle = Math.atan2(ay, ax);
+        laser.range = Math.hypot(ax, ay) || 1;
+        this.facing = laser.angle;
       }
       if (laser.progress < 1) return;
       this.intent.action = 'shoot';
@@ -539,7 +664,7 @@ class MarksmanBrain extends EnemyBrain {
     }
 
     if (this.nextSpot) {
-      const moving = this.moveTo(dtMs, self, this.nextSpot, MARKSMAN.relocateSpeed, !visible);
+      const moving = this.moveTo(dtMs, self, this.nextSpot, this.pace(MARKSMAN.relocateSpeed), !visible);
       if (visible) this.turnTo(toPlayer, dtMs);
       // 着くか、撃てる状態になったら、そこで狙い始める
       if (moving && !(visible && this.cooldownMs <= 0)) return;
@@ -555,11 +680,12 @@ class MarksmanBrain extends EnemyBrain {
     }
     this.turnTo(toPlayer, dtMs);
     if (dist < MARKSMAN.keepMin) {
-      this.intent.vx = (-dx / dist) * this.def.combatSpeed;
-      this.intent.vy = (-dy / dist) * this.def.combatSpeed;
+      this.intent.vx = (-dx / dist) * this.pace(this.def.combatSpeed);
+      this.intent.vy = (-dy / dist) * this.pace(this.def.combatSpeed);
     }
     if (this.cooldownMs <= 0 && dist <= MARKSMAN.range) {
       this.aimMs = 0;
+      this.leading = this.threat.skills.predict && this.rng() < MARKSMAN.predictChance;
       this.laser = { angle: toPlayer, range: dist, progress: 0, locked: false };
       this.intent.action = 'aim';
     }
