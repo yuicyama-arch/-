@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ENEMIES, GAIT, PLAYER, RIGS, WEAPONS, WORLD, type RigKind, type WeaponId } from '../config/balance';
-import { bakeTexture, bakeTiles } from './bake';
+import sheet from '../assets/map/sheet.json';
+import { bakeTexture, bakeTileSheet, bakeTiles } from './bake';
 
 /**
  * 画像を図形から生成する。
@@ -8,6 +9,8 @@ import { bakeTexture, bakeTiles } from './bake';
  */
 export const TEX = {
   tiles: 'tiles',
+  mapTiles: 'map_tiles',
+  mapPlants: 'map_plants',
   shadow: 'shadow',
   playerScarf: 'player_scarf',
   slash: 'fx_slash',
@@ -97,6 +100,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.fillCircle(ts * TILE_INDEX.bush + 42, 28, 9);
   g.fillCircle(ts * TILE_INDEX.bush + 30, 42, 9);
   bakeTiles(g, TEX.tiles, 4, ts);
+  bakeTileSheet(scene.textures, TEX.mapTiles, sheet.columns, ts);
   g.clear();
 
   // --- 足元の影。画像の中心が、キャラの当たり判定の中心 ---

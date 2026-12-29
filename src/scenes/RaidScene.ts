@@ -14,7 +14,6 @@ import {
   RUSHER,
   SOUND,
   TUTORIAL,
-  WORLD,
   type EnemyKind,
 } from '../config/balance';
 import mapJson from '../data/map01.json';
@@ -37,10 +36,9 @@ import { weaponAt } from '../logic/Upgrades';
 import { commitRun, commitTutorial, loadSave } from '../meta/Save';
 import { drawArc, Hud } from '../ui/Hud';
 import { resolution, setResolution, useScreenCamera, useZoom } from '../ui/view';
-import { layTiles } from '../world/bake';
 import { LootField, type Crate } from '../world/LootField';
 import { MapData, type RawMap } from '../world/MapData';
-import { TEX, TILE_INDEX } from '../world/Textures';
+import { buildTerrain } from '../world/Terrain';
 import type { RaidStartData } from './LoadoutScene';
 import type { ResultData } from './ResultScene';
 
@@ -143,7 +141,7 @@ export class RaidScene extends Phaser.Scene {
 
     this.map = new MapData(mapJson as RawMap);
     this.nav = new NavGrid(this.map);
-    this.buildTilemap();
+    buildTerrain(this, this.worldLayer, this.map);
 
     this.physics.world.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
     const save = loadSave();
@@ -254,22 +252,6 @@ export class RaidScene extends Phaser.Scene {
       }
     }
     return found.sort((a, b) => a.d - b.d).slice(0, count);
-  }
-
-  private buildTilemap(): void {
-    const data: number[][] = this.map.tiles.map((row, ty) =>
-      row.map((kind, tx) => {
-        switch (kind) {
-          case 'wall':
-            return TILE_INDEX.wall;
-          case 'bush':
-            return TILE_INDEX.bush;
-          default:
-            return (tx + ty) % 2 === 0 ? TILE_INDEX.floorA : TILE_INDEX.floorB;
-        }
-      }),
-    );
-    this.worldLayer.add(layTiles(this, TEX.tiles, data, WORLD.tileSize));
   }
 
   /** 壁タイルを横に連結した矩形ごとに静的ボディを作る(見た目はタイルマップ側) */
