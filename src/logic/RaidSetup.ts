@@ -34,8 +34,10 @@ export function rollSetup(map: MapData, plan: readonly Squad[], lastSpawn: TileP
     }
   };
 
-  const [extract] = pick(map.extracts, 1, 0, () => true);
-  const [spawn] = pick(map.spawns, 1, 0, (p) => dist(p, extract) >= SETUP.spawnToExtract && !(lastSpawn && dist(p, lastSpawn) === 0));
+  const [spawn] = pick(map.spawns, 1, 0, (p) => !(lastSpawn && dist(p, lastSpawn) === 0));
+  // 脱出ゾーンは、丸ごと収まる開けた床ならどこにでも出る
+  const open = (p: TilePos) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => map.tiles[p.ty + dy]?.[p.tx + dx] === 'floor'));
+  const [extract] = pick(map.floors, 1, 0, (p) => dist(p, spawn) >= SETUP.spawnToExtract && open(p));
 
   const farEnough = (min: number) => (p: TilePos) => dist(p, spawn) >= min && dist(p, extract) >= SETUP.enemyToExtract;
   const squads: RaidSetup['squads'] = [];
@@ -63,12 +65,13 @@ export function rollSetup(map: MapData, plan: readonly Squad[], lastSpawn: TileP
     );
   }
 
+  const offZone = (p: TilePos) => dist(p, extract) >= SETUP.crateToExtract;
   return {
     spawn,
     extract,
     squads,
-    crates: pick(map.crateSpots, SETUP.crates, SETUP.crateGap, () => true),
-    milcrates: pick(map.milcrateSpots, SETUP.milcrates, SETUP.milcrateGap, () => true),
+    crates: pick(map.crateSpots, SETUP.crates, SETUP.crateGap, offZone),
+    milcrates: pick(map.milcrateSpots, SETUP.milcrates, SETUP.milcrateGap, offZone),
   };
 }
 

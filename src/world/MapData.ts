@@ -1,6 +1,6 @@
 import { FEEL, WALL_BODY, WORLD, type SpotArea } from '../config/balance';
 
-export type TileKind = 'wall' | 'floor' | 'bush' | 'crate' | 'milcrate' | 'extract' | 'spawn';
+export type TileKind = 'wall' | 'floor' | 'bush' | 'crate' | 'milcrate' | 'spawn';
 
 export interface RawMap {
   version: number;
@@ -49,7 +49,6 @@ export class MapData {
   readonly tiles: TileKind[][];
   /** 以下は候補地。実際に使う場所は RaidSetup がランごとに選ぶ */
   readonly spawns: TilePos[] = [];
-  readonly extracts: TilePos[] = [];
   readonly crateSpots: TilePos[] = [];
   readonly milcrateSpots: TilePos[] = [];
   readonly enemySpots: Record<SpotArea, readonly TilePos[]>;
@@ -76,9 +75,6 @@ export class MapData {
         switch (kind) {
           case 'spawn':
             this.spawns.push({ tx, ty });
-            return 'floor';
-          case 'extract':
-            this.extracts.push({ tx, ty });
             return 'floor';
           case 'crate':
             this.crateSpots.push({ tx, ty });

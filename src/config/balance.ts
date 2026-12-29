@@ -167,8 +167,8 @@ export const EXTRACT = {
   /** ゾーンを出た時に進み具合が減る速さ(滞在時に対する倍率) */
   decay: 1.5,
   /** 増援が湧く場所: 踏んだ時に出る2組の、自機からの距離(px)の [最小, 最大] */
-  waveNear: [280, 400],
-  waveFar: [480, 640],
+  waveNear: [220, 340],
+  waveFar: [400, 540],
   /** 続きの組は、持っている武器の射程に対するこの割合の距離に湧く */
   waveInRange: [0.75, 1],
   /** 増援どうしの間隔(px) */
@@ -716,8 +716,8 @@ export const RUSHER = {
   /** 畳みかける(skills.press): 相手がリロード中か弱っている間の、走る速さの倍率 */
   pressSpeedMul: 1.35,
 
-  /** 照準線を避けて跳ぶ速さ(px/s)。走る速さに足す */
-  dodgeSpeed: 280,
+  /** 照準線を避けて横へずれる速さ(px/s)。走る速さに足す。速いと、滑るように避けて気持ち悪い */
+  dodgeSpeed: 150,
 
   /** 先回り(skills.intercept): 相手が動く先を、この時間分まで読む */
   interceptMs: 450,
@@ -808,8 +808,8 @@ export const LEVELS: {
    * later はその後、1組ずつ EXTRACT.waveEveryMs おきに、自機の射程の中へ湧く
    */
   wave: {
-    near: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13]],
-    far: [['rusher', 19], ['grunt', 26], ['grunt', 26], ['grunt', 26], ['grunt', 26], ['rusher', 26]],
+    near: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2]],
+    far: [['rusher', 7], ['grunt', 13], ['grunt', 19], ['grunt', 26]],
     later: [
       [['grunt', 26], ['rusher', 26]],
       [['grunt', 28], ['rusher', 28]],
@@ -875,6 +875,8 @@ export const SETUP = {
   sniperToSpawn: 850,
   /** 脱出ゾーンの真上に敵を置かない */
   enemyToExtract: 350,
+  /** 箱も、脱出ゾーンに重ならないように離す */
+  crateToExtract: 160,
   /** 小隊どうし・狙撃役どうしの間隔(px) */
   squadGap: 380,
   sniperGap: 640,
@@ -892,7 +894,7 @@ export const SETUP = {
 // 撃ち味の演出(§5)
 // ---------------------------------------------------------------------------
 export const FEEL = {
-  /** 撃った後、ミニマップの銃声の輪が元の薄さに戻るまで */
+  /** 撃った後、ミニマップの銃声の輪が赤から白に戻るまで */
   mapNoiseMs: 500,
   /** キル時に時間を止める長さ */
   hitStopKillMs: 40,
