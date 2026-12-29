@@ -1,8 +1,9 @@
-"""マップの床・壁・影・草むら・箱の画像を、1枚の見本の絵(tools/map_ref.jpg)から切り出して組み立てる。
+"""マップの床・壁・影・草むら・木箱の画像を、見本の絵から切り出して組み立てる。
 
 使い方: python3 tools/genmaptiles.py   (numpy、Pillow、opencv-python-headless が必要)
-出力: src/assets/map/{tiles.webp,plants.webp,sheet.json}、src/assets/skins/{crate,milcrate}.png
+出力: src/assets/map/{tiles.webp,plants.webp,sheet.json}、src/assets/skins/crate.png
 見本の絵の出典は src/assets/map/CREDITS.md。下の数字は、見本の絵の中の位置(画素)。
+主に使うのは、斜め上から見た map_ref2.jpg。壁の配管と鉄のふたの上面だけ、真上から見た map_ref.jpg を使う。
 """
 
 import json
@@ -15,26 +16,24 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'src/assets/map'
 SKINS = ROOT / 'src/assets/skins'
-REF = np.asarray(Image.open(ROOT / 'tools/map_ref.jpg').convert('RGB')).astype(np.float32)
+OLD, REF = (np.asarray(Image.open(ROOT / f'tools/{n}').convert('RGB')).astype(np.float32) for n in ('map_ref.jpg', 'map_ref2.jpg'))
 T = 192  # タイルの一辺。3画素が、ゲーム内の 1px
-COLS = 10
+COLS = 11
+# 壁の見え方。上面の奥行き、手前の面の高さ。合計がタイルより長い分(SKIRT)は、手前の床の上に重なる
+TOP, FACE = 138, 114
+SKIRT = TOP + FACE - T
+# 影が伸びる長さ(右、下)。tools/genchars.py の SUN と向きをそろえる
+SHADOW = (120, 82)
 rng = np.random.default_rng(5)
 
 
-def cut(x0, y0, x1, y1, w=None, h=None):
-    part = REF[y0:y1, x0:x1]
-    if w is None:
-        return part.copy()
-    return cv2.resize(part, (w, h), interpolation=cv2.INTER_AREA if w < x1 - x0 else cv2.INTER_CUBIC)
-
-
-def loop_x(img, w, fade=24):
-    """左右の端がつながるように、端どうしをなじませる"""
-    wide = cv2.resize(img, (w + fade, img.shape[0]), interpolation=cv2.INTER_CUBIC)
-    a = np.linspace(0, 1, fade)[None, :, None]
-    out = wide[:, :w].copy()
-    out[:, :fade] = wide[:, w:] * (1 - a) + wide[:, :fade] * a
-    return out
+def warp(src, quad, w, h):
+    """四隅(左上、右上、右下、左下)で囲んだ範囲を、w×h の長方形に直す"""
+    m = cv2.getPerspectiveTransform(np.float32(quad), np.float32([[0, 0], [w, 0], [w, h], [0, h]]))
+    big = max(abs(quad[1][0] - quad[0][0]) / w, 1)
+    k = int(np.ceil(big))
+    m = cv2.getPerspectiveTransform(np.float32(quad), np.float32([[0, 0], [w * k, 0], [w * k, h * k], [0, h * k]]))
+    return cv2.resize(cv2.warpPerspective(src, m, (w * k, h * k), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE), (w, h), interpolation=cv2.INTER_AREA)
 
 
 def level(img, mean, keep=0.0):
@@ -79,153 +78,192 @@ def quilt(boxes, size, block, overlap):
     return cv2.resize(out, (size, size), interpolation=cv2.INTER_AREA)
 
 
-# --- 床。石畳の目地から目地までを1枚として切り出し、2×2枚で1タイルにする ---
-# 水たまり・小石(落ちている物資と紛らわしい)・木箱が写っている所は使わない
-JX = [44, 140, 236, 332, 428, 525, 621, 718, 816]
-JY = [26, 121, 218, 315, 411, 509, 605]
-SLABS = [(c, r) for r in range(4) for c in range(4) if (c, r) not in [(3, 0), (3, 1), (2, 2), (3, 2), (1, 3), (2, 3), (3, 3)]]
-SLABS += [(0, 4), (5, 3), (6, 3), (4, 4), (5, 4), (6, 4), (7, 4), (0, 5)]
-
-
-def slab(c, r):
-    img = cut(JX[c], JY[r], JX[c + 1], JY[r + 1], T // 2, T // 2)
-    return level(img, 50, keep=0.5)
+# --- 床。石畳の遠近を直し、1枚ずつ切り出して、2×2枚で1タイルにする ---
+GRID = np.array([[107.5695138, -23.5287634, 112.9697514], [1.7837886, 91.8658716, 86.5102540], [0.00290317, -0.02173075, 1.0]])
+SLAB = T // 2
+FLAT = cv2.warpPerspective(REF, GRID @ np.array([[1 / SLAB, 0, -1], [0, 1 / SLAB, -1], [0, 0, 1]]), (17 * SLAB, 9 * SLAB), flags=cv2.INTER_AREA | cv2.WARP_INVERSE_MAP)
+# 補正した絵の中での、石畳の左上。小石・薬莢(落ちている物資と紛らわしい)・水たまりが写っている所は使わない
+SLABS = [((c + 1) * SLAB, (r + 1) * SLAB) for c, r in [(0, 0), (0, 1), (0, 2), (0, 3), (4, 6), (5, 6), (6, 6)]]
+SLABS += [(1507, 82), (1506, 280), (1410, 380)]
 
 
 def floors(count):
-    slabs = [slab(c, r) for c, r in SLABS]
+    slabs = [level(FLAT[y : y + SLAB, x : x + SLAB], 60, keep=0.5) for x, y in SLABS]
+    slabs += [np.rot90(v, 2) for v in slabs[4:8]]
     order = []
-    for _ in range(count):
+    for n in range(count):
         if len(order) < 4:
             order += list(rng.permutation(len(slabs)))
-        four = [slabs[order.pop()] for _ in range(4)]
+        four = [slabs[order.pop()].copy() for _ in range(4)]
+        if n == 0:
+            four[3] = grate(four[3])
         yield np.vstack([np.hstack(four[:2]), np.hstack(four[2:])])
 
 
-# --- 壁。断面は「外側の台座と斜面 → 上面」。上と左は明るい側、下と右は影の側 ---
-LIT, DARK = 36, 48  # 斜面の幅
-lit = cool(loop_x(cut(850, 610, 985, 645, 160, LIT), T), 0.5) * 0.92
-dark = loop_x(cut(1224, 749, 1380, 795, 160, DARK), T)[::-1]  # 外側から内側の順
-CONCRETE = [(1026, 650, 1180, 744)]
-solids = [level(quilt(CONCRETE, T, 80, 30), 98) for _ in range(4)]
-solids += [np.rot90(s, 2).copy() for s in solids]
-FACE = T - LIT - DARK
-
-# 補強の金具の間を1枚として、上面だけを使う(x の範囲、y の範囲)
-FACES = [(626, 789, 645, 749), (824, 985, 645, 749), (1021, 1184, 645, 749), (1220, 1383, 645, 749), (1417, 1580, 645, 749)]
-FACES += [(1813, 1973, 645, 749), (2009, 2170, 645, 749), (2206, 2366, 645, 749)]
-FACES += [(2006, 2153, 247, 362), (2183, 2382, 249, 360), (2413, 2567, 247, 362)]
-# 補強の金具。タイルの境目にかぶせて、継ぎ目を隠す
-CLAMP_X, CLAMP_W = 1398, 24
-clamp = cool(cut(CLAMP_X - CLAMP_W, 610, CLAMP_X + CLAMP_W, 795, CLAMP_W * 2, T), 0.75)
-clamp[: LIT + 4] *= 0.82
-clamp_mask = np.zeros((T, CLAMP_W * 2), np.uint8)
-CLAMP_SHAPE = [(1378, 600), (1415, 600), (1415, 622), (1417, 640), (1417, 757), (1414, 775), (1414, 805), (1379, 805), (1379, 777), (1383, 757), (1383, 640), (1378, 620)]
-cv2.fillPoly(clamp_mask, [np.array([[(x - CLAMP_X + CLAMP_W) * 4, (y - 610) * T / 185 * 4] for x, y in CLAMP_SHAPE]).astype(np.int32)], 255, cv2.LINE_AA, 2)
-clamp_mask = clamp_mask.astype(np.float32)[..., None] / 255
-# 金具が上面に落とす影
-clamp_shade = cv2.GaussianBlur(np.pad(clamp_mask[..., 0], ((0, 0), (12, 12))), (0, 0), 5)[..., None] * 0.55
-
-ys, xs = np.mgrid[0:T, 0:T].astype(np.float32)
-SIDES = {'N': (ys, LIT, xs), 'W': (xs, LIT, T - 1 - ys), 'S': (T - 1 - ys, DARK, xs), 'E': (T - 1 - xs, DARK, T - 1 - ys)}
-DIAG = {'1': 'NE', '2': 'SE', '3': 'SW', '4': 'NW'}
+def grate(slab):
+    """排水口"""
+    lid = np.clip(level(warp(REF, [(980, 1320), (1115, 1320), (1113, 1385), (980, 1385)], 78, 40), 40), 0, 255)
+    out = slab.copy()
+    out[26:70, 7:89] *= 0.55
+    out[28:68, 9:87] = lid
+    return out
 
 
-def side(name, u, along):
-    strip, width = (lit, LIT) if name in 'NW' else (dark, DARK)
-    return strip[np.clip((u * width).astype(int), 0, width - 1), along.astype(int) % T]
+# --- 壁。上面と、手前に見える高い面 ---
+# 補強の金具の左右のふち: (上面の奥, 上面の手前, 面の下) での x
+CLAMPS = [((360, 409), (340, 389), (388, 440)), ((623, 674), (609, 659), (642, 693)), ((888, 938), (878, 929), (900, 948)), ((1152, 1201), (1149, 1198), (1157, 1203))]
+CLAMPS += [((1416, 1464), (1418, 1466), (1415, 1462)), ((1679, 1731), (1687, 1738), (1670, 1720)), ((1936, 1994), (1956, 2008), (1930, 1977)), ((2206, 2254), (2226, 2278), (2185, 2235)), ((2469, 2518), (2499, 2548), (2441, 2492))]
+Y0, Y1, Y2 = 984, 1141, 1314  # 上面の奥、上面と面の境、面の下
+EDGE = 17  # 金具の半分の幅
+SPAN = T - EDGE * 2 + 8
 
 
-def wall(mask, top):
-    """mask は、つながっている向き(NESW)と、角の先まで壁の所(1:右上 2:右下 3:左下 4:左上)"""
-    out = top.copy()
-    depth = np.full((T, T), 9.0, np.float32)
-    for name, (d, width, along) in SIDES.items():
-        if name in mask:
+def between(i, row):
+    a, b = CLAMPS[i][row][1], CLAMPS[i + 1][row][0]
+    return a, b
+
+
+def lid_strip(i):
+    (a, b), (c, d) = between(i, 0), between(i, 1)
+    return level(warp(REF, [(a, Y0), (b, Y0), (d, Y1), (c, Y1)], SPAN, TOP), 112, keep=0.5)
+
+
+def front_strip(i):
+    (a, b), (c, d) = between(i, 1), between(i, 2)
+    return level(warp(REF, [(a, Y1 + 2), (b, Y1 + 2), (d, Y2), (c, Y2)], SPAN, FACE), 47, keep=0.4)
+
+
+# 火花と煙が写っている所は使わない
+LIDS = [lid_strip(i) for i in (0, 1, 2, 3, 4, 6, 7)]
+LIDS += [level(cv2.resize(OLD[y0:y1, x0:x1], (SPAN, TOP), interpolation=cv2.INTER_CUBIC), 96, keep=0.5) for x0, x1, y0, y1 in ((2006, 2153, 247, 364), (2183, 2382, 249, 362), (2413, 2567, 247, 364))]
+FRONTS = [front_strip(i) for i in (0, 1, 2, 3, 4, 7)]
+# むき出しのコンクリート。くり返しの模様が出ないよう、つぎはぎせずに1枚のまま使う
+PLAIN = [(945, 988, 1147, 1136), (2012, 990, 2196, 1134)]
+solids = [level(cv2.resize(REF[y0:y1, x0:x1], (T, T), interpolation=cv2.INTER_CUBIC), 106, keep=0.3) for x0, y0, x1, y1 in PLAIN]
+solids += [np.rot90(v, 2) for v in solids] + [solids[0][:, ::-1], solids[1][::-1], np.rot90(solids[0]), solids[0][::-1]]
+solids = [v.copy() for v in solids]
+
+# 金具は、いちばん正面から見えている所(5番目)を使う
+CX0, CX1 = 1405, 1477
+clamp = cv2.resize(REF[Y0 - 4 : Y2 + 4, CX0:CX1], (round((CX1 - CX0) * 0.72), TOP + FACE), interpolation=cv2.INTER_AREA)
+CW = clamp.shape[1] // 2
+clamp = clamp[:, : CW * 2]
+
+
+def clamp_shape():
+    big = np.zeros(((TOP + FACE) * 4, CW * 8), np.uint8)
+    pts = [(1417, 975), (1463, 975), (1466, 1120), (1466, 1179), (1462, 1181), (1463, 1325), (1415, 1325), (1417, 1181), (1419, 1179), (1419, 1120)]
+    ky = (TOP + FACE) * 4 / (Y2 - Y0 + 8)
+    cv2.fillPoly(big, [np.array([[(x - CX0) * CW * 8 / (CX1 - CX0), (y - Y0 + 4) * ky] for x, y in pts]).astype(np.int32)], 255, cv2.LINE_AA)
+    return cv2.resize(big, (CW * 2, TOP + FACE), interpolation=cv2.INTER_AREA).astype(np.float32)[..., None] / 255
+
+
+clamp_mask = clamp_shape()
+clamp[:TOP] = cool(clamp[:TOP], 0.6)
+# 縦の壁の金具。上面の部分だけを横倒しにして、壁の幅まで伸ばす
+bar = np.rot90(cv2.resize(clamp[:TOP], (CW * 2, T), interpolation=cv2.INTER_AREA)).copy()
+bar_mask = np.rot90(cv2.resize(clamp_mask[:TOP, :, 0], (CW * 2, T), interpolation=cv2.INTER_AREA)).copy()[..., None]
+
+
+def shade_of(mask, spread=5, k=0.5):
+    """金具が壁に落とす影"""
+    m = np.pad(mask[..., 0], ((12, 12), (12, 12)))
+    return cv2.GaussianBlur(np.roll(m, (4, 6), (0, 1)), (0, 0), spread)[..., None] * k
+
+
+def paste(img, part, mask, y, x):
+    """はみ出す分は切り落として重ねる"""
+    h, w = part.shape[:2]
+    shade = shade_of(mask)
+    for layer, a, oy, ox in ((None, shade, y - 12, x - 12), (part, mask, y, x)):
+        H, W = a.shape[:2]
+        y0, y1, x0, x1 = max(0, oy), min(img.shape[0], oy + H), max(0, ox), min(img.shape[1], ox + W)
+        if y0 >= y1 or x0 >= x1:
             continue
-        u = d / width
-        hit = (u < depth) & (u < 1)
-        out[hit] = side(name, u, along)[hit]
-        depth = np.minimum(depth, u)
-    for digit, (a, b) in DIAG.items():
-        if a not in mask or b not in mask or digit in mask:
-            continue
-        ua, ub = SIDES[a][0] / SIDES[a][1], SIDES[b][0] / SIDES[b][1]
-        for name, u, more in ((a, ua, ua >= ub), (b, ub, ub > ua)):
-            u2 = np.maximum(ua, ub)
-            hit = more & (u2 < 1) & (u2 < depth)
-            out[hit] = side(name, u2, SIDES[name][2])[hit]
-        depth = np.minimum(depth, np.maximum(ua, ub))
-    # 上面のふち。欠けた角に光が当たった細い線
-    rim = np.exp(-(((depth - 1.05) / 0.045) ** 2))[..., None]
-    return out * (1 + 0.22 * rim)
+        cut_a = a[y0 - oy : y1 - oy, x0 - ox : x1 - ox]
+        base = img[y0:y1, x0:x1] * (1 - cut_a)
+        img[y0:y1, x0:x1] = base if layer is None else base + layer[y0 - oy : y1 - oy, x0 - ox : x1 - ox] * cut_a
 
 
-def add_clamps(img, mask):
-    for name in 'EW':
-        if name not in mask:
+def wall(mask, lid=None, front=0):
+    """1マス分の壁(手前の面のはみ出しも含む)。mask は、つながっている向き(NESW)と、角の先まで壁の所(1:右上 2:右下 3:左下 4:左上)"""
+    n, e, s, w = (d in mask for d in 'NESW')
+    seed = sum(ord(c) * (i + 3) for i, c in enumerate(mask))
+    img = np.zeros((T + SKIRT, T, 3), np.float32)
+    top = T if s else TOP
+    img[:top] = solids[(seed + front) % len(solids)][:top]
+    inside = slice(EDGE - 4, EDGE - 4 + SPAN)
+    if lid is not None:
+        if mask == 'EW':
+            img[:TOP, inside] = lid
+        else:
+            img[inside, :] = np.rot90(cv2.resize(lid, (SPAN, T), interpolation=cv2.INTER_CUBIC))
+    # 上面のふち。左と奥は光が当たり、右は陰になる
+    def rim(rows, cols, k):
+        img[rows, cols] = np.clip(img[rows, cols] * k, 0, 255)
+
+    if not n:
+        rim(slice(0, 5), slice(None), 1.22)
+        rim(slice(0, 1), slice(None), 0.45)
+    for side, diag, near in ((w, '3', True), (e, '2', False)):
+        # 隣も壁でも、手前側だけは隣の上面が途切れて、ふちが見える
+        y0 = 0 if not side else TOP
+        if (side and (not s or diag in mask)) or y0 >= top:
             continue
-        up, down = ('1', '2') if name == 'E' else ('4', '3')
-        if up in mask or down in mask:
-            continue
-        w = CLAMP_W
-        shade = clamp_shade[:, : w + 12] if name == 'E' else clamp_shade[:, w + 12 :]
-        part, alpha = (clamp[:, :w], clamp_mask[:, :w]) if name == 'E' else (clamp[:, w:], clamp_mask[:, w:])
-        at = slice(T - w - 12, T) if name == 'E' else slice(0, w + 12)
-        img[:, at] *= 1 - shade
-        at = slice(T - w, T) if name == 'E' else slice(0, w)
-        img[:, at] = img[:, at] * (1 - alpha) + part * alpha
+        rows = slice(y0, top)
+        if near:
+            rim(rows, slice(0, 6), 1.2)
+            rim(rows, slice(0, 1), 0.45)
+        else:
+            rim(rows, slice(T - 7, T), 0.66)
+            rim(rows, slice(T - 1, T), 0.35)
+    if not s:
+        face = FRONTS[(seed + front) % len(FRONTS)]
+        img[TOP:] = cv2.resize(face, (T, FACE), interpolation=cv2.INTER_CUBIC)
+        img[TOP - 4 : TOP] *= 1.18
+        img[TOP : TOP + 2] *= 0.5
+        if not e:
+            img[TOP:, T - 8 :] *= np.linspace(0.95, 0.55, 8)[None, :, None]
+        if not w:
+            img[TOP:, :4] *= 1.25
+    # 補強の金具。となりのマスとの境目にかぶせて、継ぎ目を隠す
+    for side, up, down, x in ((e, '1', '2', T - CW), (w, '4', '3', -CW)):
+        if side and not (n and up in mask) and not (s and down in mask) and not s and not n:
+            paste(img, clamp, clamp_mask, 0, x)
+    for side, right, left, y in ((s, '2', '3', T - CW), (n, '1', '4', -CW)):
+        if side and right not in mask and left not in mask and not e and not w:
+            cut = np.zeros_like(img[:T])
+            cut[:] = img[:T]
+            paste(cut, bar, bar_mask, y, 0)
+            img[:T] = cut
     return img
 
 
-TURN = str.maketrans('NESW1234', 'WNES4123')  # 左へ90度回した時の向き
-
-
-def turned(img):
-    return np.rot90(img).copy()
-
-
-def finish(img, mask):
-    """横の金具を付け、左へ90度回した状態で縦の金具も付ける"""
-    img = add_clamps(img, mask)
-    back = mask
-    for _ in range(3):
-        back = back.translate(TURN)
-    # 縦の壁の金具は、横の金具を左へ90度回した物。回す前の向きに戻して付ける
-    return turned(add_clamps(np.rot90(img, 3).copy(), back))
-
-
-def straight(face):
-    x0, x1, y0, y1 = face
-    pad = 6
-    img = wall('EW', solids[0])
-    edge = CLAMP_W - 6
-    top = cut(x0 - pad, y0, x1 + pad, y1, T - edge * 2 + pad * 2, FACE)
-    img[LIT : LIT + FACE, edge - pad : T - edge + pad] = level(top, 92, keep=0.6)
-    return img
-
-
-def all_masks():
-    for bits in range(16):
-        sides = ''.join(s for i, s in enumerate('NESW') if bits >> i & 1)
-        corners = [d for d, (a, b) in DIAG.items() if a in sides and b in sides]
-        for pick in range(1 << len(corners)):
-            yield sides + ''.join(d for i, d in enumerate(corners) if pick >> i & 1)
+def used_masks():
+    """つながり方のうち、まっすぐ・角・端のすべてと、今のマップに出てくるもの"""
+    raw = json.loads((ROOT / 'src/data/map01.json').read_text())
+    rows, legend = raw['rows'], raw['legend']
+    at = lambda x, y: 0 <= y < len(rows) and 0 <= x < len(rows[0]) and legend[rows[y][x]] == 'wall'
+    masks = {''.join(d for i, d in enumerate('NESW') if bits >> i & 1) for bits in range(16)}
+    for y in range(len(rows)):
+        for x in range(len(rows[0])):
+            if at(x, y):
+                n, e, s, w = at(x, y - 1), at(x + 1, y), at(x, y + 1), at(x - 1, y)
+                corners = (n and e and at(x + 1, y - 1), s and e and at(x + 1, y + 1), s and w and at(x - 1, y + 1), n and w and at(x - 1, y - 1))
+                masks.add(''.join(d for d, on in zip('NESW1234', (n, e, s, w, *corners)) if on))
+    return sorted(masks, key=lambda m: (len(m), m))
 
 
 def walls():
-    for i, mask in enumerate(all_masks()):
-        if mask == 'EW':
-            for f in FACES:
-                yield mask, finish(straight(f), mask)
-        elif mask == 'NS':
-            for f in FACES:
-                yield mask, turned(finish(straight(f), 'EW'))
-        elif mask == '':
-            for s in solids[:4]:
-                yield mask, wall(mask, s)
+    for mask in used_masks():
+        if mask in ('EW', 'NS'):
+            for i, lid in enumerate(LIDS):
+                yield mask, wall(mask, lid, front=i)
         else:
-            yield mask, finish(wall(mask, solids[i % len(solids)]), mask)
+            yield mask, wall(mask)
+            # 端と角はよく並ぶので、模様を2通り用意する
+            if len(mask) <= 2:
+                yield mask, wall(mask, front=3)
 
 
 # --- 壁が右下の床に落とす影。左・上・左上のどこが壁かで形が変わる ---
@@ -238,31 +276,36 @@ def shadows():
             grid[:T, T:] = 1
         if bits & 4:
             grid[:T, :T] = 1
+        # 地面に接している所は、見た目の面の下のふちまで
+        grid = np.maximum(grid, cv2.warpAffine(grid, np.float32([[1, 0, 0], [0, 1, SKIRT]]), (T * 2, T * 2)))
         reach = np.zeros_like(grid)
-        for i in range(0, 61, 2):
-            move = np.float32([[1, 0, i], [0, 1, i * 0.85]])
-            reach = np.maximum(reach, cv2.warpAffine(grid, move, (T * 2, T * 2)))
-        soft = cv2.GaussianBlur(reach, (0, 0), 4, borderType=cv2.BORDER_REPLICATE)
-        near = cv2.GaussianBlur(grid, (0, 0), 14, borderType=cv2.BORDER_REPLICATE)
-        alpha = 1 - (1 - soft * 0.55) * (1 - near * 0.5)
+        for i in range(0, 61):
+            t = i / 60
+            reach = np.maximum(reach, cv2.warpAffine(grid, np.float32([[1, 0, SHADOW[0] * t], [0, 1, SHADOW[1] * t]]), (T * 2, T * 2)))
+        soft = cv2.GaussianBlur(reach, (0, 0), 3.5, borderType=cv2.BORDER_REPLICATE)
+        near = cv2.GaussianBlur(grid, (0, 0), 12, borderType=cv2.BORDER_REPLICATE)
+        alpha = 1 - (1 - soft * 0.6) * (1 - near * 0.4)
         tile = np.zeros((T, T, 4), np.float32)
-        tile[..., :3] = (7, 10, 18)
+        tile[..., :3] = (6, 10, 22)
         tile[..., 3] = alpha[T:, T:] * 255
         yield str(bits), tile
 
 
 # --- 草むら。株ごとに切り抜き、ゲーム側で少しずつずらして置く ---
-SHRUBS = [(808, 26, 1012, 222), (808, 224, 1012, 414), (1008, 224, 1200, 412), (1006, 46, 1200, 216), (1198, 28, 1398, 222)]
-FERNS = [(690, 188, 826, 338), (1146, 186, 1282, 316)]
+SHRUBS = [(268, 2, 640, 300), (716, 456, 948, 714), (950, 456, 1180, 710), (734, 244, 956, 470), (966, 236, 1188, 466), (1186, 244, 1420, 482), (768, 54, 964, 262)]
+FERNS = [(568, 426, 734, 620), (1334, 156, 1508, 334)]
+PLANT_SCALE = 0.75
 
 
 def ellipse(size):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
 
 
-def plant(box, darkest, gap):
-    """緑の葉が集まっている所を1株として切り抜く。葉の間のすき間は、gap 画素までは株の内側の影とみなす"""
-    f = cut(*box)
+def plant(box, darkest, gap, whole=True):
+    """緑の葉が集まっている所を1株として切り抜く。葉の間のすき間は、gap 画素までは株の内側の影とみなす。
+    whole は、いちばん大きなかたまりだけを残し、中の穴をふさぐ"""
+    x0, y0, x1, y1 = box
+    f = REF[y0:y1, x0:x1]
     h, w = f.shape[:2]
     leaf = ((f[..., 1] > f[..., 0] * 1.04) & (f[..., 1] > f[..., 2] * 1.2) & (f[..., 1] > darkest)).astype(np.uint8)
     yy, xx = np.mgrid[0:h, 0:w]
@@ -272,14 +315,22 @@ def plant(box, darkest, gap):
     keep = cv2.morphologyEx(room, cv2.MORPH_CLOSE, ellipse(gap))[gap:-gap, gap:-gap]
     keep = cv2.morphologyEx(keep, cv2.MORPH_OPEN, ellipse(5))
     _, label, stats, _ = cv2.connectedComponentsWithStats(keep)
-    keep = (label == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])).astype(np.float32)
-    return np.dstack([f, cv2.GaussianBlur(keep, (0, 0), 0.9) * 255])
+    area = stats[:, cv2.CC_STAT_AREA]
+    if whole:
+        keep = (label == 1 + np.argmax(area[1:])).astype(np.uint8)
+        edge, _ = cv2.findContours(keep, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        cv2.drawContours(keep, edge, -1, 1, cv2.FILLED)
+    else:
+        keep = np.isin(label, [i for i in range(1, len(area)) if area[i] > 260])
+    keep = keep.astype(np.float32)
+    out = np.dstack([f, cv2.GaussianBlur(keep, (0, 0), 0.9) * 255])
+    return cv2.resize(out, None, fx=PLANT_SCALE, fy=PLANT_SCALE, interpolation=cv2.INTER_AREA)
 
 
 def undergrowth(size=250):
     """株の下に広がる、暗い下草。葉の茂った所をつぎはぎして暗くする"""
-    tex = quilt([(850, 250, 960, 380), (1040, 260, 1160, 380), (850, 60, 960, 190)], size, 70, 26)
-    tex = level(tex, 27)
+    tex = quilt([(760, 500, 900, 660), (1000, 500, 1130, 660), (780, 290, 920, 420)], size, 70, 26)
+    tex = level(tex, 25)
     yy, xx = np.mgrid[0:size, 0:size] - size / 2
     angle = np.arctan2(yy, xx)
     wave = sum(np.sin(angle * k + rng.random() * 6.28) * 0.035 for k in (3, 5, 8, 13))
@@ -288,60 +339,59 @@ def undergrowth(size=250):
     return np.dstack([tex, alpha * 0.92 * 255])
 
 
-# --- 箱 ---
-def box_shadow(w, h, px, length):
-    pad = length + 14
-    grid = np.zeros((h + pad * 2, w + pad * 2), np.float32)
-    grid[pad : pad + h, pad : pad + w] = 1
-    reach = np.zeros_like(grid)
-    for i in range(0, length + 1, 2):
-        reach = np.maximum(reach, cv2.warpAffine(grid, np.float32([[1, 0, i], [0, 1, i * 0.85]]), grid.shape[::-1]))
-    return cv2.GaussianBlur(reach, (0, 0), 4) * 0.6, pad
+def leaf_shade(img):
+    """株が床に落とす、輪郭のぼけた影"""
+    pad = 24
+    a = cv2.GaussianBlur(np.pad(img[..., 3], pad), (0, 0), 7) * 0.62
+    return np.dstack([np.full(a.shape, 6), np.full(a.shape, 10), np.full(a.shape, 20), a]).astype(np.float32)
 
 
-def save_box(name, img):
-    """箱の中心が画像の中心。スキンの決まりに合わせて、6画素を 1px にする"""
-    h, w = img.shape[:2]
-    alpha, pad = box_shadow(w, h, img, 34)
-    out = np.zeros((*alpha.shape, 4), np.float32)
-    out[..., :3] = (7, 10, 18)
-    out[..., 3] = alpha * 255
-    out[pad : pad + h, pad : pad + w] = np.dstack([img, np.full((h, w), 255)])
-    big = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
-    big.resize((big.width * 2, big.height * 2), Image.LANCZOS).save(SKINS / f'{name}.png', optimize=True)
-
-
-def milcrate():
-    """軍用箱。壁の鉄のふたを切り出して縮め、深緑に塗って黄色い帯と星を付ける"""
-    lid = np.hstack([cut(2185, 253, 2263, 359), cut(2303, 253, 2381, 359)])
-    grey = lid.mean(axis=2, keepdims=True)
-    img = grey * np.array([0.78, 1.08, 0.72]) * 1.12 * 0.8 + lid * 0.22
-    h, w = img.shape[:2]
-    mark = np.zeros((h * 4, w * 4), np.uint8)
-    cx, cy = w * 2, h * 2
-    star = [(cx + np.sin(k * np.pi / 5) * (92 if k % 2 == 0 else 38), cy - np.cos(k * np.pi / 5) * (92 if k % 2 == 0 else 38)) for k in range(10)]
-    cv2.fillPoly(mark, [np.array(star).astype(np.int32)], 255, cv2.LINE_AA)
-    a = cv2.resize(mark, (w, h), interpolation=cv2.INTER_AREA)[..., None] / 255 * 0.88
-    a = a * np.clip((grey - 40) / 30, 0.35, 1)
-    img = img * (1 - a) + np.array([236, 196, 78]) * (grey / 95) * a
-    edge = np.minimum(np.minimum(np.arange(w)[None], np.arange(w)[::-1][None]), np.minimum(np.arange(h)[:, None], np.arange(h)[::-1][:, None]))
-    img[edge < 5] *= 0.62
-    img[(edge >= 5) & (edge < 7)] *= 1.35
-    return img
+# --- 木箱。絵の輪郭で切り抜き、影を付ける ---
+def crate(size=46):
+    x0, y0, x1, y1 = 124, 616, 336, 823
+    pts = [(149, 620), (299, 620), (333, 677), (315, 815), (184, 819), (127, 758), (127, 738)]
+    k = 4
+    big = np.zeros(((y1 - y0) * k, (x1 - x0) * k), np.uint8)
+    cv2.fillPoly(big, [np.array([[(x - x0) * k, (y - y0) * k] for x, y in pts])], 255, cv2.LINE_AA)
+    a = cv2.resize(big, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA).astype(np.float32)
+    w = size * 6
+    h = round(w * (y1 - y0) / (x1 - x0))
+    img = cv2.resize(np.dstack([REF[y0:y1, x0:x1], a]), (w, h), interpolation=cv2.INTER_CUBIC)
+    pad = 210
+    room = np.pad(img[..., 3], pad)
+    base = room.copy()
+    base[: pad + h // 3] = 0  # 地面に接しているのは箱の下の方だけ
+    reach = np.zeros_like(room)
+    for t in np.linspace(0, 1, 50):
+        reach = np.maximum(reach, cv2.warpAffine(base, np.float32([[1, 0, 130 * t], [0, 1, 88 * t - 40 * t]]), room.shape[::-1]))
+    out = np.zeros((*room.shape, 4), np.float32)
+    out[..., :3] = (6, 10, 22)
+    out[..., 3] = cv2.GaussianBlur(reach, (0, 0), 8) * 0.62
+    over = np.pad(img, ((pad, pad), (pad, pad), (0, 0)))
+    m = np.clip(over[..., 3:] / 255, 0, 1)
+    out[..., :3] = out[..., :3] * (1 - m) + over[..., :3] * m
+    out[..., 3:] = np.maximum(out[..., 3:], over[..., 3:])
+    trim = 60
+    Image.fromarray(np.clip(out[trim:-trim, trim:-trim], 0, 255).astype(np.uint8)).save(SKINS / 'crate.png', optimize=True)
 
 
 def main():
     OUT.mkdir(exist_ok=True)
-    tiles, index = [], {'floor': [], 'wall': {}, 'shadow': {}}
+    tiles, index = [], {'floor': [], 'wall': {}, 'skirt': {}, 'shadow': {}}
 
     def add(img):
         tiles.append(img if img.shape[2] == 4 else np.dstack([img, np.full((T, T), 255)]))
         return len(tiles) - 1
 
-    for img in floors(18):
+    for img in floors(22):
         index['floor'].append(add(img))
     for mask, img in walls():
-        index['wall'].setdefault(mask, []).append(add(img))
+        tile = add(img[:T])
+        index['wall'].setdefault(mask, []).append(tile)
+        if 'S' not in mask:
+            skirt = np.zeros((T, T, 4), np.float32)
+            skirt[:SKIRT, :, :3], skirt[:SKIRT, :, 3] = img[T:], 255
+            index['skirt'][tile] = add(skirt)
     for key, img in shadows():
         index['shadow'][key] = add(img)
     rows = -(-len(tiles) // COLS)
@@ -349,9 +399,11 @@ def main():
     for i, img in enumerate(tiles):
         y, x = i // COLS * T, i % COLS * T
         sheet[y : y + T, x : x + T] = img
-    Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8)).save(OUT / 'tiles.webp', quality=82, method=6)
+    Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8)).save(OUT / 'tiles.webp', quality=84, method=6)
+    print(len(tiles), 'tiles', sheet.shape)
 
-    parts = {'shrub': [plant(b, 46, 41) for b in SHRUBS], 'fern': [plant(b, 33, 9) for b in FERNS], 'under': [undergrowth()]}
+    parts = {'shrub': [plant(b, 34, 13) for b in SHRUBS], 'fern': [plant(b, 27, 7, whole=False) for b in FERNS], 'under': [undergrowth()]}
+    parts['shade'] = [leaf_shade(parts['shrub'][1])]
     width, x, y, line, spots = 1024, 0, 0, 0, []
     for kind, imgs in parts.items():
         for img in imgs:
@@ -365,11 +417,9 @@ def main():
     for kind, img, x, y, w, h in spots:
         sheet[y : y + h, x : x + w] = img
         frames.setdefault(kind, []).append([x, y, w, h])
-    Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8)).save(OUT / 'plants.webp', quality=82, method=6)
+    Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8)).save(OUT / 'plants.webp', quality=84, method=6)
     (OUT / 'sheet.json').write_text(json.dumps({'columns': COLS, **index, 'plants': frames}, indent=1) + '\n')
-
-    save_box('crate', cut(194, 393, 304, 507))
-    save_box('milcrate', milcrate())
+    crate()
 
 
 main()

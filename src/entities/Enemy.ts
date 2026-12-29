@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ENEMIES, ENEMY_AI, FEEL, type EnemyDef, type EnemyKind } from '../config/balance';
+import { ENEMIES, ENEMY_AI, FEEL, RIG, type EnemyDef, type EnemyKind } from '../config/balance';
 import type { BulletTarget } from '../logic/Bullets';
 import { createBrain, type EnemyBrain, type EnemyIntent, type PlayerView, type SquadLink } from '../logic/EnemyBrain';
 import type { HitShape } from '../logic/HitShapes';
@@ -88,7 +88,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     this.pushY *= decay;
     if (this.flashMs > 0) {
       this.flashMs -= dtMs;
-      if (this.flashMs <= 0) this.rig.clearTint();
+      if (this.flashMs <= 0) this.rig.setFlash(false);
     }
     return intent;
   }
@@ -101,11 +101,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
 
   /** 物理の移動が反映された後に呼び、体の絵を追従させる */
   syncRig(dtMs: number): void {
-    const swing = this.kind === 'rusher' ? this.strike * FEEL.clubStrike - this.brain.windup * FEEL.clubRaise : 0;
     this.rig.avoidWalls(this.shownFacing, dtMs, (a) => this.map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
-    this.rig.pose(this.shownFacing, { swing: Phaser.Math.DegToRad(swing) });
+    this.rig.pose(this.shownFacing, { windup: this.brain.windup, strike: this.strike });
     // 重なった時は、画面の下にいる方を手前に見せる
-    this.rig.setDepth(8 + this.y / 1e4);
+    this.rig.setDepth(RIG.depth + this.y * RIG.depthPerPx);
   }
 
   /** dx, dy は弾の進行方向(正規化済み) */
@@ -114,7 +113,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     this.pushX = dx * this.def.hitPush;
     this.pushY = dy * this.def.hitPush;
     this.flashMs = FEEL.hitFlashMs;
-    for (const p of this.rig.parts) p.setTintFill(0xffffff);
+    this.rig.setFlash(true);
   }
 
   /** 撃たれた方向へ吹き飛んで消える */
@@ -125,6 +124,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     // 時間が止まっている間は白く光らせ、吹き飛び始めたら暗くする
     const { parts } = this.rig;
     this.rig.setDepth(7);
+    this.rig.setFlash(false);
     for (const p of parts) p.setTintFill(0xffffff);
     const tumble = this.rig.freeze();
     const spin = Phaser.Math.DegToRad((Math.random() < 0.5 ? -1 : 1) * FEEL.corpseSpin);
@@ -139,7 +139,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
       onUpdate: (_tween, { value: t }) => tumble(dx * distance * t, dy * distance * t, spin * t, 1 + (endScale - 1) * t, 1 - t),
       duration: FEEL.corpseMs,
       ease: 'Cubic.easeOut',
-      onComplete: () => [this, ...parts].forEach((p) => p.destroy()),
+      onComplete: () => this.rig.destroy(),
     });
   }
 }

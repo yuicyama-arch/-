@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
-import { FEEL, PLAYER, STEALTH, type WeaponDef } from '../config/balance';
+import { FEEL, PLAYER, RIG, STEALTH, type WeaponDef } from '../config/balance';
 import type { ControlState } from '../input/TouchControls';
 import type { BulletTarget } from '../logic/Bullets';
 import type { HitShape } from '../logic/HitShapes';
 import { Weapon } from '../logic/Weapon';
 import type { MapData } from '../world/MapData';
-import { GUN_TEX, TEX } from '../world/Textures';
+import { TEX } from '../world/Textures';
 import { Rig, turnToward } from './Rig';
 
 /**
@@ -43,8 +43,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     const r = PLAYER.radius;
     this.body.setCircle(r, this.width / 2 - r, this.height / 2 - r);
     this.body.setCollideWorldBounds(true);
-    this.rig = new Rig(layer, this, 'player', { texture: GUN_TEX[weapon.id], length: weapon.barrel });
-    this.rig.setDepth(10);
+    this.rig = new Rig(layer, this, 'player', weapon.id);
   }
 
   get hitShapes(): readonly HitShape[] {
@@ -104,13 +103,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   die(): void {
     this.body.stop();
     this.body.enable = false;
-    for (const p of [this, ...this.rig.parts]) p.setVisible(false);
+    this.rig.hide();
   }
 
   /** 物理の移動が反映された後に呼び、体の絵と当たり判定を追従させる */
   syncRig(map: MapData, dtMs: number): void {
     this.rig.avoidWalls(this.shownFacing, dtMs, (a) => map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
     this.rig.pose(this.shownFacing, { kick: this.kick });
+    this.rig.setDepth(RIG.depth + this.y * RIG.depthPerPx);
   }
 
   /** 茂み判定の結果を受け取り、透明度を切り替える */

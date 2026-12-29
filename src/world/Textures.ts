@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { ENEMIES, GAIT, PLAYER, RIGS, WEAPONS, WORLD, type RigKind, type WeaponId } from '../config/balance';
+import chars from '../assets/chars/sheet.json';
 import sheet from '../assets/map/sheet.json';
+import { ENEMIES, PLAYER, RIG, WEAPONS, WORLD, type RigKind, type WeaponId } from '../config/balance';
 import { bakeTexture, bakeTileSheet, bakeTiles } from './bake';
 
 /**
@@ -12,9 +13,10 @@ export const TEX = {
   mapTiles: 'map_tiles',
   mapPlants: 'map_plants',
   shadow: 'shadow',
-  playerScarf: 'player_scarf',
   slash: 'fx_slash',
   muzzle: 'fx_muzzle',
+  glow: 'fx_glow',
+  smoke: 'fx_smoke',
   spark: 'fx_spark',
   casing: 'fx_casing',
   hole: 'fx_hole',
@@ -38,7 +40,7 @@ export const KILL_FX_TEX_SIZE = 128;
 /** スティックの土台の画像の半径(px)。拡大率の計算に使う */
 export const STICK_BASE_RADIUS = 78;
 
-/** 自機が持つ銃(右向きの横から見た姿。右端が銃口、上下の中央が銃身) */
+/** 武器選択の画面に出す銃(横から見た姿) */
 export const GUN_TEX: Record<WeaponId, string> = {
   ar_rhino: 'gun_ar',
   smg_hornet: 'gun_smg',
@@ -46,15 +48,13 @@ export const GUN_TEX: Record<WeaponId, string> = {
   dmr_heron: 'gun_dmr',
 };
 
-/** キャラの体の部品のキー名 */
-export const rigTex = (kind: RigKind) => ({
-  torso: kind,
-  head: `${kind}_head`,
-  arm: `${kind}_arm`,
-  thigh: `${kind}_thigh`,
-  shin: `${kind}_shin`,
-  boot: `${kind}_boot`,
-});
+/** キャラと、自機が持つ銃の、全方向の絵をまとめた画像。読めなければ plainTex の図形で表示する */
+export const charTex = (kind: RigKind): string => `chars_${kind}`;
+export const gunTex = (id: WeaponId): string => `chars_gun_${id}`;
+export const plainTex = (kind: RigKind): string => `plain_${kind}`;
+
+/** 上半身・銃・スカーフの絵の細かさ(1px あたりの画素)と、スカーフのコマ数。tools/genchars.py と合わせる */
+export const CHAR_PARTS = { density: 3, scarfFrames: 4 } as const;
 
 /** タイルセット内のインデックス */
 export const TILE_INDEX = {
@@ -63,6 +63,22 @@ export const TILE_INDEX = {
   wall: 2,
   bush: 3,
 } as const;
+
+/** まとめた画像を、「部品名_方向の番号」の絵に切り分ける。方向の数は、画像の customData に控える */
+function cutChars(textures: Phaser.Textures.TextureManager): void {
+  for (const [name, parts] of Object.entries<Record<string, number[][]>>(chars.sheets)) {
+    const key = `chars_${name}`;
+    if (!textures.exists(key)) continue;
+    const texture = textures.get(key);
+    for (const [part, frames] of Object.entries(parts)) {
+      Object.assign(texture.customData, { [part]: frames.length });
+      frames.forEach(([x, y, w, h, cx, cy], i) => {
+        const frame = texture.add(`${part}_${i}`, 0, x, y, w, h);
+        if (frame) Object.assign(frame, { customPivot: true, pivotX: cx / w, pivotY: cy / h });
+      });
+    }
+  }
+}
 
 export function generateTextures(scene: Phaser.Scene): void {
   const ts = WORLD.tileSize;
@@ -103,54 +119,27 @@ export function generateTextures(scene: Phaser.Scene): void {
   bakeTileSheet(scene.textures, TEX.mapTiles, sheet.columns, ts);
   g.clear();
 
-  // --- 足元の影。画像の中心が、キャラの当たり判定の中心 ---
-  for (let i = 1; i <= 8; i++) g.fillStyle(0x000000, 0.09).fillEllipse(38, 42 + RIGS.grunt.hip.y + GAIT.hipHeight + 3.5, 44 - i * 4, 11 - i);
+  // --- キャラ。絵が読めなかった時の代わりの図形と、足元の影 ---
+  cutChars(scene.textures);
+  for (let i = 1; i <= 8; i++) g.fillStyle(0x000000, 0.09).fillEllipse(40, 45 + RIG.feet, 44 - i * 4, 18 - i);
   bakeTexture(g, TEX.shadow, 80, 90);
   g.clear();
-
-  // --- キャラの体の部品。スキンの画像が読めなかった時の代わり ---
-  const character = (kind: RigKind, r: number, fill: number, dark: number, weapon: { length: number; thick: number; y: number; color: number }) => {
-    const { thigh, shin } = RIGS[kind];
-    const tex = rigTex(kind);
-    const c = r + 4;
-    g.fillStyle(0x0f1216).fillCircle(c, c, r + 1.5);
-    g.fillStyle(fill).fillCircle(c, c, r);
-    g.fillStyle(dark).fillCircle(c, c, r * 0.55);
-    bakeTexture(g, tex.torso, c * 2, c * 2);
-    g.clear();
-    g.fillStyle(0x0f1216).fillCircle(15, 11, 9.5);
-    g.fillStyle(fill).fillCircle(15, 11, 8.2);
-    g.fillStyle(0x0f1216).fillRect(17, 9, 7, 4);
-    bakeTexture(g, tex.head, 30, 30);
-    g.clear();
-    // 画像の中心が関節。腕は右へ、脚は下へ伸ばす
-    g.fillStyle(weapon.color).fillRect(weapon.length, 20 + weapon.y - weapon.thick / 2, weapon.length, weapon.thick);
-    bakeTexture(g, tex.arm, weapon.length * 2, 40);
-    g.clear();
-    for (const [key, length] of [[tex.thigh, thigh], [tex.shin, shin]] as const) {
-      g.fillStyle(0x0f1216).fillRoundedRect(10, 16, 8, length + 7, 4);
-      g.fillStyle(dark).fillRoundedRect(11, 17, 6, length + 5, 3);
-      bakeTexture(g, key, 28, 40);
-      g.clear();
-    }
-    g.fillStyle(0x0f1216).fillRoundedRect(10, 9, 14, 6, 2);
-    bakeTexture(g, tex.boot, 28, 20);
+  const plain = (kind: RigKind, r: number, fill: number, dark: number) => {
+    const reach = chars.kinds[kind].muzzle[0];
+    g.fillStyle(0x14171c).fillRect(reach, reach - 2.5, reach, 5);
+    g.fillStyle(0x0f1216).fillCircle(reach, reach, r + 1.5);
+    g.fillStyle(fill).fillCircle(reach, reach, r);
+    g.fillStyle(dark).fillCircle(reach, reach, r * 0.55);
+    bakeTexture(g, plainTex(kind), reach * 2, reach * 2);
     g.clear();
   };
-  const steelGray = 0x14171c;
-  character('player', PLAYER.radius, 0xf2b532, 0xffe08a, { length: 20, thick: 5, y: 0, color: 0xf2b532 });
-  character('grunt', ENEMIES.grunt.radius, 0xd2503f, 0x7d2a22, { length: RIGS.grunt.muzzle.x, thick: 5, y: RIGS.grunt.muzzle.y, color: steelGray });
-  character('rusher', ENEMIES.rusher.radius, 0xe8842c, 0x8a4410, { length: 34, thick: 9, y: 0, color: 0xf4e3b8 });
-  character('marksman', ENEMIES.marksman.radius, 0xa45be0, 0x4f2375, { length: RIGS.marksman.muzzle.x, thick: 4, y: RIGS.marksman.muzzle.y, color: steelGray });
-  g.fillStyle(0xf2b532).fillRoundedRect(4, 22, 20, 4, 2);
-  bakeTexture(g, TEX.playerScarf, 48, 48);
-  g.clear();
+  plain('player', PLAYER.radius, 0xf2b532, 0xffe08a);
+  plain('grunt', ENEMIES.grunt.radius, 0xd2503f, 0x7d2a22);
+  plain('rusher', ENEMIES.rusher.radius, 0xe8842c, 0x8a4410);
+  plain('marksman', ENEMIES.marksman.radius, 0xa45be0, 0x4f2375);
 
-  // --- キルの光(中心ほど明るい)と輪 ---
+  // --- キルの輪 ---
   const kc = KILL_FX_TEX_SIZE / 2;
-  for (let i = 1; i <= 8; i++) g.fillStyle(0xffffff, 0.22).fillCircle(kc, kc, kc * (1 - (i - 1) / 9));
-  bakeTexture(g, TEX.killFlash, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
-  g.clear();
   g.lineStyle(7, 0xffffff, 1).strokeCircle(kc, kc, kc - 5);
   bakeTexture(g, TEX.killRing, KILL_FX_TEX_SIZE, KILL_FX_TEX_SIZE);
   g.clear();
@@ -211,32 +200,6 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.arc(4, 36, 30, -1.1, 1.1);
   g.strokePath();
   bakeTexture(g, TEX.slash, 40, 72);
-  g.clear();
-
-  // --- 発砲炎(右向き。左端が銃口) ---
-  g.fillStyle(0xff9d2e, 0.85);
-  g.fillTriangle(0, 6, 0, 22, 34, 14);
-  g.fillTriangle(2, 14, 14, 0, 12, 14);
-  g.fillTriangle(2, 14, 14, 28, 12, 14);
-  g.fillStyle(0xfff3c4);
-  g.fillTriangle(0, 9, 0, 19, 22, 14);
-  bakeTexture(g, TEX.muzzle, 34, 28);
-  g.clear();
-
-  // --- 火花・薬莢・弾痕(色は使う側で付ける) ---
-  g.fillStyle(0xffffff);
-  g.fillRect(0, 0, 6, 6);
-  bakeTexture(g, TEX.spark, 6, 6);
-  g.clear();
-  g.fillStyle(0xe0b04a);
-  g.fillRect(0, 0, 7, 3);
-  bakeTexture(g, TEX.casing, 7, 3);
-  g.clear();
-  g.fillStyle(0x0d0f12, 0.55);
-  g.fillCircle(6, 6, 6);
-  g.fillStyle(0x0d0f12);
-  g.fillCircle(6, 6, 3);
-  bakeTexture(g, TEX.hole, 12, 12);
   g.clear();
 
   // --- ヒットマーカー(中央の空いた X) ---
