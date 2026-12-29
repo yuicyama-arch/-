@@ -814,7 +814,7 @@ export const LEVELS: {
    * from のレベルから、増援を一度に出さず、この割合ずつの組に分ける。
    * その後に more の組を足す。間の時間は、どの組も EXTRACT.waveEveryMs
    */
-  waveSplit: { from: 26, shares: [0.5, 0.25, 0.25], more: [['grunt', 'rusher']] },
+  waveSplit: { from: 26, shares: [0.5, 0.25, 0.25], more: [['grunt', 'rusher'], ['grunt', 'rusher']] },
   /** 動きを覚えるレベル。以降のレベルでは必ず使う */
   skills: { lead: 5, flank: 9, hunt: 13, cover: 15, weave: 17, relocate: 19, dodge: 20, predict: 21, press: 23, pincer: 25, intercept: 26, spacing: 27, sharp: 28 },
   /**
