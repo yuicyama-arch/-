@@ -786,7 +786,7 @@ export const LEVELS: {
   readonly max: number;
   readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
   readonly wave: readonly EnemyEntry[];
-  readonly waveSplit: { readonly from: number; readonly shares: readonly number[]; readonly more: readonly (readonly EnemyKind[])[] };
+  readonly waveSplit: { readonly from: number; readonly shares: readonly number[] };
   readonly skills: Readonly<Record<EnemySkill, number>>;
   readonly scaleAt: readonly [easy: number, normal: number, hard: number];
   readonly scale: Readonly<Record<ThreatScale, readonly [easy: number, normal: number, hard: number]>>;
@@ -809,12 +809,15 @@ export const LEVELS: {
     { area: 'sniper', members: [['marksman', 17]] },
   ],
   /** 脱出を始めた時に湧く増援 */
-  wave: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26], ['rusher', 30]],
+  wave: [
+    ['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19],
+    ['grunt', 26], ['grunt', 26], ['rusher', 26], ['grunt', 26], ['rusher', 26], ['grunt', 26], ['rusher', 28], ['grunt', 30],
+  ],
   /**
-   * from のレベルから、増援を一度に出さず、この割合ずつの組に分ける。
-   * その後に more の組を足す。間の時間は、どの組も EXTRACT.waveEveryMs
+   * from のレベルから、増援を一度に出さず、wave の先頭からこの割合ずつの組に分ける。
+   * 間の時間は EXTRACT.waveEveryMs
    */
-  waveSplit: { from: 26, shares: [0.5, 0.25, 0.25], more: [['grunt', 'rusher'], ['grunt', 'rusher']] },
+  waveSplit: { from: 26, shares: [0.6, 0.1, 0.1, 0.1, 0.1] },
   /** 動きを覚えるレベル。以降のレベルでは必ず使う */
   skills: { lead: 5, flank: 9, hunt: 13, cover: 15, weave: 17, relocate: 19, dodge: 20, predict: 21, press: 23, pincer: 25, intercept: 26, spacing: 27, sharp: 28 },
   /**
