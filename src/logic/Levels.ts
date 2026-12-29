@@ -15,7 +15,7 @@ export interface Threat extends Readonly<Record<ThreatScale, number>> {
 export interface LevelPlan {
   squads: Squad[];
   /** 脱出を始めた時に、近くと遠くへ湧く増援と、その後に時間をおいて1組ずつ湧く増援 */
-  wave: { near: EnemyKind[]; far: EnemyKind[]; later: EnemyKind[][] };
+  wave: { first: EnemyKind[]; later: EnemyKind[][] };
   threat: Threat;
   /** 出るスクラップの倍率 */
   scrap: number;
@@ -23,13 +23,13 @@ export interface LevelPlan {
 
 export function levelPlan(level: number): LevelPlan {
   const present = (entries: readonly EnemyEntry[]) => entries.filter(([, from]) => level >= from).map(([kind]) => kind);
-  const { near, far, later } = LEVELS.wave;
+  const { first, later } = LEVELS.wave;
   const [low, mid, high] = LEVELS.scaleAt;
   const scale = ([easy, normal, hard]: readonly [number, number, number]) =>
     level < mid ? easy + ((normal - easy) * (level - low)) / (mid - low) : normal + ((hard - normal) * (level - mid)) / (high - mid);
   return {
     squads: LEVELS.squads.map(({ area, members }) => ({ area, members: present(members) })).filter((s) => s.members.length > 0),
-    wave: { near: present(near), far: present(far), later: later.map(present).filter((g) => g.length > 0) },
+    wave: { first: present(first), later: later.map(present).filter((g) => g.length > 0) },
     threat: {
       ...mapValues(LEVELS.scale, scale),
       skills: mapValues(LEVELS.skills, (from) => level >= from),

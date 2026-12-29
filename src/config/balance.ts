@@ -173,11 +173,9 @@ export const EXTRACT = {
   gateSlideMs: 350,
   /** 脱出ゾーンの半径(px) */
   radius: 84,
-  /** 増援が湧く場所: 警報の後に出る2組の、自機からの距離(px)の [最小, 最大] */
-  waveNear: [220, 340],
-  waveFar: [400, 540],
-  /** 続きの組は、持っている武器の射程に対するこの割合の距離に湧く */
-  waveInRange: [0.75, 1],
+  /** 増援は、扉からこの距離(px)までの床に湧く。ただし、自機のすぐそば(waveFromPlayer より近い所)は避ける */
+  waveFromGate: 384,
+  waveFromPlayer: 220,
   /** 増援どうしの間隔(px) */
   waveSpacing: 120,
   /** 続きの組(LEVELS.wave.later)が湧く間隔。最初の組が湧いた時から数える */
@@ -805,7 +803,7 @@ const alone = (area: SpotArea, entries: readonly EnemyEntry[]) => entries.map((e
 export const LEVELS: {
   readonly max: number;
   readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
-  readonly wave: { readonly near: readonly EnemyEntry[]; readonly far: readonly EnemyEntry[]; readonly later: readonly (readonly EnemyEntry[])[] };
+  readonly wave: { readonly first: readonly EnemyEntry[]; readonly later: readonly (readonly EnemyEntry[])[] };
   readonly skills: Readonly<Record<EnemySkill, number>>;
   readonly scaleAt: readonly [easy: number, normal: number, hard: number];
   readonly scale: Readonly<Record<ThreatScale, readonly [easy: number, normal: number, hard: number]>>;
@@ -830,12 +828,11 @@ export const LEVELS: {
     { area: 'sniper', members: [['marksman', 17]] },
   ],
   /**
-   * 増援。near と far は、ゾーンを踏んだ時に、近い所と遠い所へ同時に湧く。
-   * later はその後、1組ずつ EXTRACT.waveEveryMs おきに、自機の射程の中へ湧く
+   * 増援。どれも扉の近くに湧く。first は警報が鳴り終わった時に全員が同時に、
+   * later はその後、1組ずつ EXTRACT.waveEveryMs おきに湧く
    */
   wave: {
-    near: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2]],
-    far: [['rusher', 7], ['grunt', 13], ['grunt', 19], ['grunt', 26]],
+    first: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['grunt', 19], ['grunt', 26]],
     later: [
       [['grunt', 26], ['rusher', 26]],
       [['grunt', 28], ['rusher', 28]],
