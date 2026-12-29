@@ -6,7 +6,9 @@
 | 使った素材 | 作者 | 使い道 | 入手先 |
 |---|---|---|---|
 | The Free Firearm Sound Library(Prepared SFX Library.7z) | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney | 銃声すべて | https://opengameart.org/content/the-free-firearm-sound-library |
-| Goblins Sound Pack(goblins_0.zip) | artisticdude | 敵が倒れる時の声(仮) | https://opengameart.org/content/goblins-sound-pack |
+| Goblins Sound Pack(goblins_0.zip) | artisticdude | グラントとマークスマンが倒れる時の声(仮) | https://opengameart.org/content/goblins-sound-pack |
+| RPG Sound Pack(rpg_sound_pack.zip の giant1, 2, 5.wav) | artisticdude | ラッシャー(鬼)が倒れる時の声(仮) | https://opengameart.org/content/rpg-sound-pack |
+| 100 CC0 metal and wood SFX(100-CC0-wood-metal-SFX.zip) | rubberduck | 箱を開ける音、物資を拾う音 | https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
 | Production Theme Intro (epic orchestra)(Production_Intro_Theme.wav) | nene | 脱出成功の音楽 | https://opengameart.org/content/production-theme-intro-epic-orchestra |
 | Equipment Clicks III(equipment_clicks3.wav) | LFA | リロードの遊底の音、弾切れの音 | https://opengameart.org/content/equipment-clicks-iii |
 | Gun Reload Sound Effects(clipload1.wav) | BMacZero | リロードの弾倉の音 | https://opengameart.org/content/gun-reload-sound-effects |
@@ -26,6 +28,8 @@
   punch/                  (qubodupPunch.7z を展開したもの)
   bfh/                    (sfx_breaking_and_falling.zip を展開したもの)
   goblins/                (goblins_0.zip を展開したもの)
+  rpgpack/                (rpg_sound_pack.zip の NPC/giant の中身を置く)
+  woodmetal/              (100-CC0-wood-metal-SFX.zip を展開したもの)
   epic/                   (Production_Intro_Theme.wav を prod.wav という名前で置く)
   reload/                 (clipload1.wav と、equipment_clicks3.wav を ec3.wav という名前で置く)
   hits/                   (independent_nu_ljudbank-hits_and_punches.7z を展開したもの)
