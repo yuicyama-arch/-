@@ -19,6 +19,7 @@ import {
 import mapJson from '../data/map01.json';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
+import { Shadows } from '../entities/Shadows';
 import { CombatFx } from '../fx/CombatFx';
 import { TouchControls, type ControlState } from '../input/TouchControls';
 import { BulletSystem, type Bullet } from '../logic/Bullets';
@@ -90,6 +91,7 @@ export class RaidScene extends Phaser.Scene {
   private zoneGfx!: Phaser.GameObjects.Graphics;
   /** 揺れるカメラに映るもの / 画面に固定されるもの */
   private worldLayer!: Phaser.GameObjects.Layer;
+  private shadows!: Shadows;
   private uiLayer!: Phaser.GameObjects.Layer;
   private player!: Player;
   private enemies: Enemy[] = [];
@@ -160,8 +162,9 @@ export class RaidScene extends Phaser.Scene {
     this.map.setGate(setup.gate);
     buildTerrain(this, this.worldLayer, this.map);
     this.gate = new Gate(this, this.worldLayer, this.map);
+    this.shadows = new Shadows(this, this.worldLayer);
     const spawn = this.map.tileCenter(setup.spawn);
-    this.player = new Player(this, this.worldLayer, spawn.x, spawn.y, weaponAt(data.weapon, save.weapons[data.weapon]));
+    this.player = new Player(this, this.worldLayer, this.shadows, spawn.x, spawn.y, weaponAt(data.weapon, save.weapons[data.weapon]));
     // 壁ではなく、マップの中央を向いて始める
     this.player.facing = Math.atan2(this.map.heightPx / 2 - spawn.y, this.map.widthPx / 2 - spawn.x);
     this.spawnEnemies(setup.squads);
@@ -241,7 +244,7 @@ export class RaidScene extends Phaser.Scene {
     squads.forEach(({ at, members }) => {
       const squad = new SquadLink();
       this.openTilesNear(at.tx, at.ty, members.length).forEach((p, i) => {
-        this.enemies.push(new Enemy(this, this.worldLayer, members[i], p.x, p.y, squad, this.map, this.nav, this.plan.threat));
+        this.enemies.push(new Enemy(this, this.worldLayer, this.shadows, members[i], p.x, p.y, squad, this.map, this.nav, this.plan.threat));
       });
     });
   }
@@ -478,7 +481,7 @@ export class RaidScene extends Phaser.Scene {
     for (const kind of kinds) {
       const p = this.waveSpot(distance);
       if (!p) continue;
-      const g = new Enemy(this, this.worldLayer, kind, p.x, p.y, this.waveSquad, this.map, this.nav, this.plan.threat);
+      const g = new Enemy(this, this.worldLayer, this.shadows, kind, p.x, p.y, this.waveSquad, this.map, this.nav, this.plan.threat);
       this.enemies.push(g);
       this.targets.push(g);
       this.enemyGroup.add(g);
@@ -788,6 +791,7 @@ export class RaidScene extends Phaser.Scene {
   private drawOverlays(time: number, delta: number): void {
     this.player.syncRig(this.map, delta);
     for (const e of this.enemies) e.syncRig(delta);
+    this.shadows.draw();
     this.drawAimLine(time);
     this.drawLasers(time);
     this.drawZone(time);

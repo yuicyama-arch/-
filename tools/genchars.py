@@ -31,7 +31,7 @@ def reset():
     c = scene.cycles
     c.device, c.samples, c.use_denoising = 'CPU', 48, True
     c.max_bounces, c.diffuse_bounces, c.glossy_bounces = 4, 2, 3
-    c.filter_width = 1.1
+    c.filter_width = 0.9
     scene.render.film_transparent = True
     scene.render.threads_mode, scene.render.threads = 'FIXED', 4
     scene.render.use_persistent_data = True
@@ -45,9 +45,9 @@ def reset():
     world.use_nodes = True
     bg = world.node_tree.nodes.get('Background') or world.node_tree.nodes.new('ShaderNodeBackground')
     bg.inputs[0].default_value = (0.42, 0.52, 0.72, 1)
-    bg.inputs[1].default_value = 0.55
+    bg.inputs[1].default_value = 0.42
     sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
-    sun.data.energy, sun.data.angle, sun.data.color = 5.2, math.radians(3), (1, 0.93, 0.82)
+    sun.data.energy, sun.data.angle, sun.data.color = 6.6, math.radians(2), (1, 0.92, 0.79)
     sun.rotation_mode = 'QUATERNION'
     sun.rotation_quaternion = Vector((0, 0, -1)).rotation_difference(SUN)
     scene.collection.objects.link(sun)
@@ -87,7 +87,7 @@ def rgb(h):
     return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c) + (1,)
 
 
-def material(name, color, rough=0.45, metal=0.0, wear=0.0, dirt=0.5, bump=0.12, scale=0.9, coat=0.0, seams=0.0):
+def material(name, color, rough=0.45, metal=0.0, wear=0.0, dirt=0.5, bump=0.12, scale=0.9, coat=0.0, seams=0.0, stain=0.7, cloth=0.0):
     """角の塗装がはげ、くぼみに汚れがたまった材質"""
     mat, nt, b = nodes_of(name)
     new, link = nt.nodes.new, nt.links.new
@@ -98,6 +98,16 @@ def material(name, color, rough=0.45, metal=0.0, wear=0.0, dirt=0.5, bump=0.12, 
     fine = new('ShaderNodeTexNoise')
     fine.inputs['Scale'].default_value, fine.inputs['Detail'].default_value = scale * 2.2, 4
     link(coord.outputs['Object'], fine.inputs['Vector'])
+
+    folds = None
+    if cloth:
+        wave = new('ShaderNodeTexNoise')
+        wave.inputs['Scale'].default_value, wave.inputs['Detail'].default_value, wave.inputs['Distortion'].default_value = 0.14, 1.2, 0.7
+        stretch = new('ShaderNodeMapping')
+        stretch.inputs['Scale'].default_value = (1, 1.5, 0.45)
+        link(coord.outputs['Object'], stretch.inputs['Vector'])
+        link(stretch.outputs[0], wave.inputs['Vector'])
+        folds = wave.outputs['Fac']
 
     def mix(kind, fac, a, bcol):
         m = new('ShaderNodeMix')
@@ -119,22 +129,38 @@ def material(name, color, rough=0.45, metal=0.0, wear=0.0, dirt=0.5, bump=0.12, 
         link(src, r.inputs[0])
         return r.outputs[0]
 
-    dark = tuple(v * 0.62 for v in color[:3]) + (1,)
-    col = mix('MIX', ramp(noise.outputs['Fac'], 0.62, 0.44), color, dark)
+    def calc(op, x, y=0.0):
+        m = new('ShaderNodeMath')
+        m.operation = op
+        for sock, v in zip(m.inputs, (x, y)):
+            if hasattr(v, 'links'):
+                link(v, sock)
+            else:
+                sock.default_value = v
+        return m.outputs[0]
+
+    dark = tuple(v * stain for v in color[:3]) + (1,)
+    col = mix('MIX', ramp(noise.outputs['Fac'], 0.66, 0.40), color, dark)
     # 細かいすり傷と土ぼこり
-    col = mix('MIX', ramp(fine.outputs['Fac'], 0.60, 0.74), col, tuple(v * 0.35 + 0.03 * min(1, max(color[:3]) * 12) for v in color[:3]) + (1,))
+    col = mix('MIX', ramp(fine.outputs['Fac'], 0.66, 0.80), col, tuple(v * 0.35 + 0.03 * min(1, max(color[:3]) * 12) for v in color[:3]) + (1,))
+    line = None
+    if seams or wear:
+        # 部品のふちまでの長さ。部品の大きさと、ふちから溝までの長さは Body.add が o.color に入れる
+        info = new('ShaderNodeObjectInfo')
+        dims, at = new('ShaderNodeSeparateColor'), new('ShaderNodeSeparateXYZ')
+        link(info.outputs['Color'], dims.inputs[0])
+        link(coord.outputs['Generated'], at.inputs[0])
+        rims = [calc('MULTIPLY', calc('SUBTRACT', 0.5, calc('ABSOLUTE', calc('SUBTRACT', at.outputs[i], 0.5))), dims.outputs[i]) for i in range(3)]
     if seams:
-        vor = new('ShaderNodeTexVoronoi')
-        vor.feature = 'DISTANCE_TO_EDGE'
-        vor.inputs['Scale'].default_value, vor.inputs['Randomness'].default_value = 0.105, 0.12
-        link(coord.outputs['Object'], vor.inputs['Vector'])
-        line = new('ShaderNodeMath')
-        line.operation = 'MULTIPLY'
-        link(ramp(vor.outputs['Distance'], 0.045, 0.018), line.inputs[0])
-        line.inputs[1].default_value = seams
-        col = mix('MIX', line.outputs[0], col, tuple(v * 0.12 for v in color[:3]) + (1,))
+        # 板のふちに沿う溝
+        for rim in rims:
+            groove = ramp(calc('ABSOLUTE', calc('SUBTRACT', rim, info.outputs['Alpha'])), 0.34, 0.16)
+            line = groove if line is None else calc('MAXIMUM', line, groove)
+        line = calc('MULTIPLY', line, seams)
+        col = mix('MIX', line, col, tuple(v * 0.06 for v in color[:3]) + (1,))
     if dirt:
         ao = new('ShaderNodeAmbientOcclusion')
+        ao.samples = 4
         ao.inputs['Distance'].default_value = 3.0
         inv = ramp(ao.outputs['AO'], 0.85, 0.35)
         m = new('ShaderNodeMath')
@@ -142,18 +168,15 @@ def material(name, color, rough=0.45, metal=0.0, wear=0.0, dirt=0.5, bump=0.12, 
         link(inv, m.inputs[0])
         m.inputs[1].default_value = dirt
         col = mix('MIX', m.outputs[0], col, (0.012, 0.010, 0.008, 1))
+    if folds is not None:
+        # 布のしわ。谷を暗くする
+        col = mix('MIX', calc('MULTIPLY', ramp(folds, 0.50, 0.32), 0.6), col, tuple(v * 0.3 for v in color[:3]) + (1,))
     if wear:
-        geo = new('ShaderNodeNewGeometry')
-        edge = ramp(geo.outputs['Pointiness'], 0.53, 0.60)
-        m = new('ShaderNodeMath')
-        m.operation = 'MULTIPLY'
-        link(edge, m.inputs[0])
-        link(ramp(fine.outputs['Fac'], 0.42, 0.62), m.inputs[1])
-        m2 = new('ShaderNodeMath')
-        m2.operation = 'MULTIPLY'
-        link(m.outputs[0], m2.inputs[0])
-        m2.inputs[1].default_value = wear
-        col = mix('MIX', m2.outputs[0], col, tuple(min(1, v * 0.35 + 0.28) for v in color[:3]) + (1,))
+        # 角(2つの面のふちが重なる所)の塗装がはげる
+        x, y, z = rims
+        edge = calc('MAXIMUM', calc('MINIMUM', x, y), calc('MINIMUM', calc('MAXIMUM', x, y), z))
+        bare = calc('MULTIPLY', calc('MULTIPLY', ramp(edge, 0.62, 0.3), ramp(fine.outputs['Fac'], 0.40, 0.56)), wear)
+        col = mix('MIX', bare, col, tuple(min(1, v * 0.45 + 0.24) for v in color[:3]) + (1,))
     link(col, b.inputs['Base Color'])
     b.inputs['Metallic'].default_value = metal
     r = ramp(fine.outputs['Fac'], 0.2, 0.8)
@@ -166,7 +189,16 @@ def material(name, color, rough=0.45, metal=0.0, wear=0.0, dirt=0.5, bump=0.12, 
         b.inputs['Coat Roughness'].default_value = 0.2
     bp = new('ShaderNodeBump')
     bp.inputs['Strength'].default_value, bp.inputs['Distance'].default_value = bump, 0.5
-    link(fine.outputs['Fac'], bp.inputs['Height'])
+    height = fine.outputs['Fac']
+    if line is not None:
+        cut = new('ShaderNodeMath')
+        cut.operation, cut.inputs[1].default_value = 'MULTIPLY_ADD', -4.0
+        link(line, cut.inputs[0])
+        link(height, cut.inputs[2])
+        height = cut.outputs[0]
+    if folds is not None:
+        height = calc('ADD', calc('MULTIPLY', folds, cloth), height)
+    link(height, bp.inputs['Height'])
     link(bp.outputs[0], b.inputs['Normal'])
     return mat
 
@@ -193,8 +225,14 @@ class Body:
         scene.collection.objects.link(self.root)
         self.parts = []
 
-    def add(self, mesh, mat, matrix, smooth=True, bevel=0.0, subdiv=0, solid=0.0):
+    def add(self, mesh, mat, matrix, smooth=True, bevel=0.0, subdiv=0, solid=0.0, seam=None, split=None):
         o = bpy.data.objects.new('part', mesh)
+        dims = [max(v.co[i] for v in mesh.vertices) - min(v.co[i] for v in mesh.vertices) for i in range(3)]
+        inset = 1.5 if seam is None else seam * dims['xyz'.index(split)]
+        if split:
+            # 溝を入れない向きは、ふちが無いとみなす大きさにする
+            dims = [d if axis == split else 1000 for d, axis in zip(dims, 'xyz')]
+        o.color = (*dims, inset)
         scene.collection.objects.link(o)
         mesh.materials.append(mat)
         if smooth:
@@ -323,7 +361,7 @@ def elbow(shoulder, hand, upper, lower, hint):
     return tuple(s + d.normalized() * a + up.normalized() * math.sqrt(max(0, upper * upper - a * a)))
 
 
-def patch(body, at, radii, az, el, mat, rot=(0, 0, 0), solid=0.5, n=16):
+def patch(body, at, radii, az, el, mat, rot=(0, 0, 0), solid=0.5, n=16, split='y'):
     """だ円体の表面の一部を切り出した板。az は正面からの左右の角度、el は上下の角度の範囲(度)"""
     import bmesh
 
@@ -345,7 +383,7 @@ def patch(body, at, radii, az, el, mat, rot=(0, 0, 0), solid=0.5, n=16):
     me.update()
     # 外向きに厚みを付ける
     outward = me.polygons[0].normal.dot(me.polygons[0].center) > 0
-    return body.add(me, mat, place(at, rot), solid=solid if outward else -solid, bevel=min(0.35, solid * 0.45))
+    return body.add(me, mat, place(at, rot), solid=solid if outward else -solid, bevel=min(0.35, solid * 0.45), seam=0.29, split=split)
 
 
 # --- 武器。銃身の軸は f の向き。g は (右, 上) の位置 ---
@@ -461,14 +499,15 @@ GUN = (3.2, 52)  # 銃身の軸の (右, 上)
 def materials(kind):
     k = KINDS[kind]
     return dict(
-        main=material('main', rgb(k['main']), rough=0.4, wear=1.0, coat=0.2, bump=0.1, seams=0.5, dirt=0.7),
+        main=material('main', rgb(k['main']), rough=0.36, wear=1.0, coat=0.35, bump=0.09, seams=0.95, dirt=0.85, stain=0.7),
         dark=material('dark', rgb(k['dark']), rough=0.55, wear=0.5),
-        cloth=material('cloth', rgb(k['cloth']), rough=0.85, bump=0.35, scale=1.6),
-        cape=material('cape', rgb(k['main']), rough=0.8, bump=0.3, scale=1.2, dirt=0.75),
-        pants=material('pants', tuple(v * 0.42 + 0.004 for v in rgb(k['main'])[:3]) + (1,), rough=0.85, bump=0.35, scale=1.5),
+        cloth=material('cloth', rgb(k['cloth']), rough=0.85, bump=0.4, scale=1.6, cloth=6),
+        cape=material('cape', tuple(v * (0.8 if kind == 'marksman' else 1) for v in rgb(k['main'])[:3]) + (1,), rough=0.85, bump=0.5, scale=1.2, dirt=0.85, cloth=6),
+        pants=material('pants', tuple(v * 0.42 + 0.004 for v in rgb(k['main'])[:3]) + (1,), rough=0.85, bump=0.45, scale=1.5, cloth=8),
         boots=material('boots', rgb(k['boots']), rough=0.6, wear=0.5),
         leather=material('leather', rgb(0x5B4A33), rough=0.75, bump=0.25, wear=0.3),
-        pack=material('pack', rgb(0x6A5C3C), rough=0.85, bump=0.35, scale=1.4),
+        pack=material('pack', rgb(0x6A5C3C), rough=0.85, bump=0.4, scale=1.4, cloth=5),
+        roll=material('roll', rgb(0x4A4634 if kind == 'player' else 0x33312F), rough=0.9, bump=0.4, scale=1.4, cloth=5),
         rubber=material('rubber', rgb(0x15171B), rough=0.6),
         steel=material('steel', rgb(0x6C7178), rough=0.38, metal=0.9, wear=0.4),
         iron=material('iron', rgb(0x3E4146), rough=0.5, metal=0.7, wear=0.8),
@@ -499,6 +538,8 @@ def arm(b, m, shoulder, hand, hint, right):
     b.along(e, hand, 0.52, (0, out[1], -0.2), (8.5, 4.6, 2.0), m['main'], bevel=0.9, lift=2.6, taper=0.85)
     b.along(e, hand, 0.56, top, (4.6, 2.6, 0.7), m['dark'], bevel=0.3, lift=3.7)
     b.ring(e, hand, 0.86, 3.1, 0.8, m['rubber'])
+    for t in (0.22, 0.78):
+        b.along(e, hand, t, top, (1.3, 7.2, 3.0), m['rubber'], bevel=0.4, lift=2.1)
     # 手袋
     d = (Vector(hand) - Vector(e)).normalized()
     b.limb(hand, tuple(Vector(hand) + d * 2.4), 2.7, 2.5, m['rubber'])
@@ -508,9 +549,14 @@ def arm(b, m, shoulder, hand, hint, right):
 def pauldron(b, m, at, right, big=1.0):
     s = 1 if right else -1
     r = 6.4 * big
-    patch(b, at, (r, r, r * 1.12), (s * 90 - 100, s * 90 + 100), (-30, 90), m['main'], rot=(s * 14, 0, 0), solid=1.0)
+    patch(b, at, (r, r, r * 1.12), (s * 90 - 100, s * 90 + 100), (-30, 90), m['main'], rot=(s * 14, 0, 0), solid=1.0, split='x')
     patch(b, at, (r + 0.5, r + 0.5, r * 1.12 + 0.4), (s * 90 - 98, s * 90 + 98), (-34, -20), m['dark'], rot=(s * 14, 0, 0), solid=0.8)
     patch(b, at, (r + 0.8, r + 0.8, r * 1.12 + 0.8), (s * 90 - 26, s * 90 + 26), (2, 44), m['rubber'], rot=(s * 14, 0, 0), solid=0.6)
+    patch(b, at, (r + 1.3, r + 1.3, r * 1.12 + 1.3), (s * 90 - 17, s * 90 + 17), (10, 36), m['dark'], rot=(s * 14, 0, 0), solid=0.5)
+    for a in (-52, 52):
+        for e in (8, 52):
+            q, w = math.radians(s * 90 + a), math.radians(e)
+            b.ball((at[0] + (r + 1) * math.cos(w) * math.cos(q), at[1] + (r + 1) * math.cos(w) * math.sin(q), at[2] + (r * 1.12 + 1) * math.sin(w)), (0.62, 0.62, 0.62), m['steel'])
 
 
 def torso(b, m, kind):
@@ -529,6 +575,10 @@ def torso(b, m, kind):
         b.box((0.5, s * 6.2, 60.3), (13, 3.2, 1.6), m['rubber'], rot=(0, 4, 0), bevel=0.6)
         b.box((3.5, s * 6.2, 61.2), (3.5, 3.6, 1.2), m['dark'], rot=(0, 6, 0), bevel=0.4)
     patch(b, (0, 0, 51), (10.4, 11.4, 9.8), (110, 250), (-40, 50), m['main'], solid=1.2)
+    for k in (-1, 0, 1):
+        b.box((13.2, k * 5.0, 45.4), (3.4, 4.3, 7.4), m['leather'], rot=(0, -6, k * 16), bevel=0.8)
+        b.box((13.7, k * 5.0, 48.6), (3.8, 4.6, 2.2), m['leather'], rot=(0, -6, k * 16), bevel=0.6)
+        b.box((15.4, k * 5.2, 47.4), (0.7, 1.3, 1.8), m['steel'], rot=(0, 0, k * 16), bevel=0.2)
     # 首
     b.limb((2, 0.4, 58), (4.5, 0.8, 63), 5.4, 5.0, m['cloth'])
     b.ring((3, 0.5, 60), (5, 1, 65), 0, 6.0, 1.3, m['rubber'])
@@ -545,6 +595,13 @@ def backpack(b, m, mat, big=1.0):
     b.box((-12.2, 0, 51), (8, 15 * big, 17), mat, rot=(0, 5, 0), bevel=2.6)
     b.box((-12.6, 0, 60.4), (8.6, 13.5 * big, 3.6), mat, rot=(0, 8, 0), bevel=1.6)
     b.box((-16.8, 0, 48), (3.6, 10, 9), mat, rot=(0, 5, 0), bevel=1.4)
+    b.box((-17.4, 0, 52.4), (3.8, 10.6, 2.6), mat, rot=(0, 8, 0), bevel=0.9)
+    b.limb((-11.4, -7.4 * big, 63.6), (-11.4, 7.4 * big, 63.6), 2.5, 2.5, m['roll'])
+    for s in (-1, 1):
+        b.ring((-11.4, s * 4.4 - 0.5, 63.6), (-11.4, s * 4.4 + 0.5, 63.6), 0.5, 2.5, 0.55, m['rubber'])
+        b.ring((-11.4, s * 7.2 * big - 0.5, 63.6), (-11.4, s * 7.2 * big + 0.5, 63.6), 0.5, 1.5, 0.5, m['leather'])
+    b.box((-8.6, 7.4 * big, 60.5), (3.4, 2.8, 6.4), m['black'], bevel=0.5)
+    b.limb((-8.6, 7.4 * big, 63), (-9.6, 8.2 * big, 75), 0.42, 0.22, m['black'])
     for s in (-1, 1):
         b.box((-12, s * 8.6 * big, 48), (6, 3.6, 10), mat, bevel=1.4)
         b.box((-12.6, s * 4.4, 53), (9.4, 1.4, 17.5), m['rubber'], rot=(0, 5, 0), bevel=0.5)
@@ -566,6 +623,14 @@ def helmet(b, m, kind):
         b.ball((x - 0.6, y + s * 7.4, z - 1), (3.1, 1.6, 3.3), rub)
         b.ball((x - 0.6, y + s * 8.3, z - 1), (1.9, 0.9, 2.1), main)
         patch(b, at, (8.9, 8.2, 8.9), (s * 90 - 60, s * 90 + 60), (30, 36), dark, rot=tilt, solid=0.35)
+    for s in (-1, 1):
+        b.box((x - 0.8, y + s * 6.7, z + 4.4), (7.5, 1.1, 1.5), rub, rot=(s * 40, 10, 0), bevel=0.35)
+        for f in (-3, 0, 3):
+            b.box((x - 0.8 + f, y + s * 7.1, z + 4.7), (0.9, 1.2, 1.7), m['steel'], rot=(s * 40, 10, 0), bevel=0.2)
+        b.ball((x + 4.6, y + s * 6.1, z + 4.0), (0.7, 0.7, 0.7), m['steel'])
+        b.limb((x + 5.2, y + s * 5.4, z - 5.0), (x + 7.6, y + s * 3.6, z - 5.8), 1.5, 1.3, rub)
+    for k in range(3):
+        b.box((x - 8.0, y, z + 1.4 - k * 2.0), (1.6, 5.6 - k * 0.5, 0.9), rub, rot=(0, 10, 0), bevel=0.25)
     if kind == 'player':
         patch(b, at, (9.0, 8.2, 9.1), (-14, 14), (22, 88), rub, rot=tilt, solid=0.4)
         patch(b, at, (9.0, 8.2, 9.1), (166, 194), (0, 88), rub, rot=tilt, solid=0.4)
@@ -637,6 +702,8 @@ def hood(b, m):
             row.append((1.0 + rad * math.cos(a) * (0.9 + 0.35 * t * back), rad * 1.12 * math.sin(a), 64.5 - 5.5 * t ** 0.6 - (6 + 20 * back) * t ** 1.4 + math.cos(k * 1.9) * 0.4))
         rows.append(row)
     b.sheet(rows, m['cape'], thick=0.6)
+    for p, q in zip(rows[-1], rows[-1][1:]):
+        b.limb(p, q, 0.75, 0.75, m['dark'], segments=10)
     for k in range(3):
         b.ring((2.4 + k * 0.4, 0.6, 60.5 + k * 1.9), (4 + k * 0.4, 0.8, 66 + k * 1.9), 0, 7.6 - k * 0.6, 1.5, m['cape'])
 
@@ -848,21 +915,47 @@ def draw_legs(out, kind, part):
         start(28)
         b, m = Body(), materials(kind)
         legs(b, m, kind, phase, stride)
-        snap(out, f'legs{i:02d}', b, DIRS['legs'], 84, (0, 0, 20), px=2)
+        snap(out, f'legs{i:02d}', b, DIRS['legs'], 84, (0, 0, 20), px=2.5)
+
+
+def cast(b, reach):
+    """模型は写さず、床に落ちる影だけを描く。reach は、影が届きうる画像の範囲(左, 右, 下, 上の割合)"""
+    plain = bpy.data.materials.new('plain')
+    scene.cycles.max_bounces = 0
+    scene.render.use_border = True
+    r = scene.render
+    r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = reach
+    for o in b.parts:
+        o.visible_camera = False
+        o.data.materials.clear()
+        o.data.materials.append(plain)
+    bpy.ops.mesh.primitive_plane_add(size=900)
+    bpy.context.object.is_shadow_catcher = True
 
 
 def draw_shadow(out, kind):
+    """上半身と銃の影。脚は別の向きを向いて動くので、draw_steps で別に描く"""
     start(48)
     b, m = soldier(kind)
     k = KINDS[kind]
     if k['gun']:
         rifle(b, m, GUN, k['muzzle'], k['gun'])
-    legs(b, m, kind)
-    for o in b.parts:
-        o.visible_camera = False
-    bpy.ops.mesh.primitive_plane_add(size=900)
-    bpy.context.object.is_shadow_catcher = True
+    cast(b, (0, 1, 0, 1))
     snap(out, 'shadow', b, DIRS['shadow'], 220, (24, -20, 0), px=1)
+
+
+def draw_steps(out, kind, part):
+    """脚の影。形はどのキャラも同じなので、1組だけ描いて使い回す。コマは draw_legs と同じ"""
+    out = out.parent / 'steps'
+    out.mkdir(exist_ok=True)
+    for i, (phase, stride) in enumerate(LEG_FRAMES):
+        if i % part[1] != part[0]:
+            continue
+        start(32)
+        b, m = Body(), materials(kind)
+        legs(b, m, kind, phase, stride)
+        cast(b, (0.16, 0.66, 0.34, 0.82))
+        snap(out, f'steps{i:02d}', b, DIRS['legs'], 220, (24, -20, 0), px=1)
 
 
 def draw_icons(out, kind):
@@ -949,6 +1042,19 @@ def shared_data():
     return {'pitch': round(math.degrees(PITCH), 2), 'walk': WALK, 'run': RUN, 'legs': frames, 'kinds': {k: pose_data(k) for k in KINDS}, 'guns': {n: v[1] for n, v in GUNS.items()}}
 
 
+def draw_test(out, kind):
+    """出来を見るための、銃と脚もそろえた試し描き"""
+    start(20)
+    b, m = soldier(kind)
+    k = KINDS[kind]
+    if k['gun']:
+        rifle(b, m, GUN, k['muzzle'], k['gun'])
+    legs(b, m, kind)
+    if kind == 'player':
+        scarf_tails(b, m, 0)
+    snap(out, 'test', b, 4, 110, (4, 0, 40), px=4)
+
+
 if __name__ == '__main__':
     root, kind, *parts = sys.argv[1:]
     out = Path(root) / kind
@@ -956,7 +1062,7 @@ if __name__ == '__main__':
     (Path(root) / 'pose.json').write_text(json.dumps(shared_data()))
     for part in parts:
         name, _, split = part.partition(':')
-        if name == 'legs':
-            draw_legs(out, kind, tuple(int(v) for v in split.split('/')) if split else (0, 1))
+        if name in ('legs', 'steps'):
+            {'legs': draw_legs, 'steps': draw_steps}[name](out, kind, tuple(int(v) for v in split.split('/')) if split else (0, 1))
         else:
-            {'body': draw_body, 'gun': draw_gun, 'scarf': draw_scarf, 'shadow': draw_shadow, 'icons': draw_icons, 'milcrate': draw_milcrate}[name](out, kind)
+            {'body': draw_body, 'gun': draw_gun, 'scarf': draw_scarf, 'shadow': draw_shadow, 'icons': draw_icons, 'test': draw_test, 'milcrate': draw_milcrate}[name](out, kind)

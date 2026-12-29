@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import sheet from '../assets/chars/sheet.json';
 import { FEEL, GAIT, HIT, RIG, type RigKind, type WeaponId } from '../config/balance';
 import type { HitShape, HitZone } from '../logic/HitShapes';
-import { CHAR_PARTS, charTex, gunTex, plainTex } from '../world/Textures';
+import { CHAR_PARTS, charTex, gunTex, plainTex, STEPS_TEX } from '../world/Textures';
+import type { Shadows } from './Shadows';
 
 interface Point {
   readonly x: number;
@@ -72,7 +73,9 @@ export class Rig {
   private readonly body: Part;
   /** 絵を読み込めず、図形で表示しているなら無い */
   private readonly legs?: Part;
+  /** 床に落ちる影。上半身と銃の分と、脚の分 */
   private readonly shadow?: Part;
+  private readonly steps?: Part;
   private readonly scarf?: Part;
   private readonly gun?: Part;
   /** 撃たれた時に、体と脚に重ねる白い膜 */
@@ -94,6 +97,7 @@ export class Rig {
   constructor(
     layer: Phaser.GameObjects.Layer,
     private readonly host: Phaser.GameObjects.Sprite,
+    shadows: Shadows,
     kind: RigKind,
     /** 体と別の絵になっている銃 */
     gun?: WeaponId,
@@ -109,13 +113,14 @@ export class Rig {
       return p;
     };
     const tex = charTex(kind);
-    if (!textures.exists(tex) || (gun && !textures.exists(gunTex(gun)))) {
+    if (!textures.exists(tex) || !textures.exists(STEPS_TEX) || (gun && !textures.exists(gunTex(gun)))) {
       this.body = add(plainTex(kind));
       this.parts = [this.body];
       return;
     }
     host.setVisible(false);
-    this.shadow = add(tex).setDepth(RIG.shadowDepth);
+    this.shadow = shadows.add(tex);
+    this.steps = shadows.add(STEPS_TEX);
     this.legs = add(tex);
     this.body = add(tex);
     if (kind === 'player') this.scarf = add(tex);
@@ -153,11 +158,11 @@ export class Rig {
   }
 
   hide(): void {
-    for (const p of [this.host, this.shadow, ...this.parts, ...this.veils]) p?.setVisible(false);
+    for (const p of [this.host, this.shadow, this.steps, ...this.parts, ...this.veils]) p?.setVisible(false);
   }
 
   destroy(): void {
-    for (const p of [this.host, this.shadow, ...this.parts, ...this.veils]) p?.destroy();
+    for (const p of [this.host, this.shadow, this.steps, ...this.parts, ...this.veils]) p?.destroy();
   }
 
   /** 進む速さと向きに合わせて、脚の動きを進める */
@@ -199,6 +204,7 @@ export class Rig {
     this.placeHits(aim, lift, step);
     for (const p of this.parts) p.setAlpha(this.host.alpha);
     this.shadow?.setAlpha(this.host.alpha);
+    this.steps?.setAlpha(this.host.alpha);
     [this.legs, this.body].forEach((p, i) => {
       const veil = this.veils[i];
       if (!p || !veil?.visible) return;
@@ -233,10 +239,9 @@ export class Rig {
 
   /** 部品の並びを崩さずに、全体を1枚の絵のように転がす動きを作る。返り値へ、動いた距離・角度・大きさ・濃さを渡す */
   freeze(): (dx: number, dy: number, angle: number, scale: number, alpha: number) => void {
-    const { shadow } = this;
     const { x, y } = this.host;
     const start = this.parts.map((p) => ({ x: p.x - x, y: p.y - y, rotation: p.rotation, scaleX: p.scaleX, scaleY: p.scaleY }));
-    const under = shadow && { x: shadow.x - x, y: shadow.y - y };
+    const under = [this.shadow, this.steps].filter((p) => p !== undefined).map((p) => ({ p, x: p.x - x, y: p.y - y }));
     return (dx, dy, angle, scale, alpha) => {
       const c = Math.cos(angle) * scale;
       const s = Math.sin(angle) * scale;
@@ -245,7 +250,7 @@ export class Rig {
         p.setPosition(x + dx + o.x * c - o.y * s, y + dy + o.x * s + o.y * c);
         p.setRotation(o.rotation + angle).setScale(o.scaleX * scale, o.scaleY * scale).setAlpha(alpha);
       });
-      if (shadow && under) shadow.setPosition(x + dx + under.x, y + dy + under.y).setAlpha(alpha);
+      for (const o of under) o.p.setPosition(x + dx + o.x, y + dy + o.y).setAlpha(alpha);
       this.host.setPosition(x + dx, y + dy).setAlpha(alpha);
     };
   }
@@ -299,16 +304,20 @@ export class Rig {
     }
     if (this.shadow) {
       const near = nearest(aim, this.countOf(this.shadow, 'shadow'));
-      this.put(this.shadow, `shadow_${near.index}`, sheet.density.shadow, RIG.shadow.x, RIG.feet + RIG.shadow.y * FLAT);
+      // 体が上下した分だけ、影は光の向きに伸び縮みする
+      const rise = lift / RISE;
+      this.put(this.shadow, `shadow_${near.index}`, sheet.density.shadow, RIG.shadow.x + rise * RIG.sun.x, RIG.feet + (RIG.shadow.y + rise * RIG.sun.y) * FLAT);
     }
   }
 
   private poseLegs(step: number): void {
-    if (!this.legs) return;
-    const part = `legs${String(step).padStart(2, '0')}`;
+    if (!this.legs || !this.steps) return;
+    const frame = String(step).padStart(2, '0');
+    const part = `legs${frame}`;
     const { index } = nearest(this.legsFacing ?? 0, this.countOf(this.legs, part));
     const at = project([0, 0, RIG.legsPivot], 0);
     this.put(this.legs, `${part}_${index}`, sheet.density.legs, at.x, at.y);
+    this.put(this.steps, `steps${frame}_${index}`, sheet.density.steps, RIG.shadow.x, RIG.feet + RIG.shadow.y * FLAT);
   }
 
   /** その部品の絵が何方向あるか */

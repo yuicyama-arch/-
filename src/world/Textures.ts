@@ -60,6 +60,8 @@ export const GUN_TEX: Record<WeaponId, string> = {
 /** キャラと、自機が持つ銃の、全方向の絵をまとめた画像。読めなければ plainTex の図形で表示する */
 export const charTex = (kind: RigKind): string => `chars_${kind}`;
 export const gunTex = (id: WeaponId): string => `chars_gun_${id}`;
+/** 脚の影。どのキャラも同じ形なので、1組を使い回す */
+export const STEPS_TEX = 'chars_steps';
 export const plainTex = (kind: RigKind): string => `plain_${kind}`;
 
 /** 上半身・銃・スカーフの絵の細かさ(1px あたりの画素)と、スカーフのコマ数。tools/genchars.py と合わせる */
