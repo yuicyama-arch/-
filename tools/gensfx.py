@@ -256,6 +256,11 @@ def handling():
             (thud, 0.03, 0.25, 0.85, 0.0, 0.9, 120, 3000),
             (rifle, bolt, 0.24, 0.8, 0.17, 1.0, None, None),
             (body, 0.0, 0.2, 0.75, 0.255, 0.9, 120, 4000))
+    # 弾倉が空の時に引き金を引いた「カチッ」。撃鉄の音に、小さなばねの音を続ける
+    for i, (hammer, rate) in enumerate(((0.417, 1.0), (0.207, 0.85))):
+        stack(f'dryFire_{i}', 0.12, 6,
+            (rifle, hammer, 0.07, rate, 0.0, 1.0, None, None),
+            (rifle, 0.881, 0.05, 0.9, 0.035, 0.35, None, None))
     clip('shell', [('ShotgunSounds/First Shell.mp3', 0.44, 0.2, 0.95), ('ShotgunSounds/Subsequent Shells.mp3', 1.1, 0.17, 0.95)])
     clip('charge', [('mech/reload.wav', 1.03, 0.26, 0.8)])
     clip('extractTick', [('metal/bing1.wav', 0.03, 0.4, 1.0)], fade=0.2)

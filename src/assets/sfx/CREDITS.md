@@ -8,7 +8,7 @@
 | The Free Firearm Sound Library(Prepared SFX Library.7z) | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney | 銃声すべて | https://opengameart.org/content/the-free-firearm-sound-library |
 | Goblins Sound Pack(goblins_0.zip) | artisticdude | 敵が倒れる時の声(仮) | https://opengameart.org/content/goblins-sound-pack |
 | Production Theme Intro (epic orchestra)(Production_Intro_Theme.wav) | nene | 脱出成功の音楽 | https://opengameart.org/content/production-theme-intro-epic-orchestra |
-| Equipment Clicks III(equipment_clicks3.wav) | LFA | リロードの遊底の音 | https://opengameart.org/content/equipment-clicks-iii |
+| Equipment Clicks III(equipment_clicks3.wav) | LFA | リロードの遊底の音、弾切れの音 | https://opengameart.org/content/equipment-clicks-iii |
 | Gun Reload Sound Effects(clipload1.wav) | BMacZero | リロードの弾倉の音 | https://opengameart.org/content/gun-reload-sound-effects |
 | 37 hits/punches(independent_nu_ljudbank-hits_and_punches.7z) | Independent.nu | 命中音 | https://opengameart.org/content/37-hitspunches |
 | Shotgun Reload Sound Effects(First Shell.mp3, Subsequent Shells.mp3) | zer0_sol | 散弾を込める音 | https://opengameart.org/content/shotgun-reload-sound-effects |
