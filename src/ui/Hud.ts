@@ -333,10 +333,10 @@ export class Hud {
     this.mapZone.setPosition(x + zone.x * k, y + zone.y * k);
   }
 
-  /** 銃声が届く範囲を、ミニマップに赤い丸で出す。撃つと濃くなる。地図からはみ出す所は、縁で切る */
+  /** 銃声が届く範囲を、ミニマップに白い丸で出す。撃つと赤くなる。地図からはみ出す所は、縁で切る */
   private drawNoise(k: number): void {
     this.noiseMs = Math.max(0, this.noiseMs - this.scene.game.loop.delta);
-    const heat = this.noiseMs / FEEL.mapNoiseMs;
+    const color = this.noiseMs > 0 ? 0xff4a3a : 0xffffff;
     const r = this.player.weapon.def.noiseRange * k;
     const inside = (v: number) => Math.min(MINIMAP_SIZE, Math.max(0, v));
     const points: Phaser.Types.Math.Vector2Like[] = [];
@@ -347,13 +347,13 @@ export class Hud {
     this.mapNoise
       .clear()
       .setPosition(this.minimap.x, this.minimap.y)
-      .fillStyle(0xff4a3a, 0.12 + 0.3 * heat)
+      .fillStyle(color, this.noiseMs > 0 ? 0.3 : 0.08)
       .fillPoints(points as Phaser.Math.Vector2[], true)
-      .lineStyle(1.5, 0xff4a3a, 0.7 + 0.3 * heat)
+      .lineStyle(1.5, color, this.noiseMs > 0 ? 1 : 0.6)
       .strokePoints(points as Phaser.Math.Vector2[], true, true);
   }
 
-  /** 撃った瞬間に、銃声の範囲を濃くする */
+  /** 撃った瞬間に、銃声の範囲を赤くする */
   flashNoise(): void {
     this.noiseMs = FEEL.mapNoiseMs;
   }
