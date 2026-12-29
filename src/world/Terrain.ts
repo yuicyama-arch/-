@@ -6,13 +6,14 @@ import { bakeStamps, hasRaw, layTiles, type Stamp } from './bake';
 import type { MapData, TilePos } from './MapData';
 import { TEX, TILE_INDEX } from './Textures';
 
-/** 重なりの順。床と壁の上に草、その上に壁の影 */
-const DEPTH = { plant: 0.1, shadow: 0.2 } as const;
+/** 重なりの順。床、草、壁の影、(キャラの影は RIG.shadowDepth)、壁。壁を上にして、影が高い壁の上に乗って見えないようにする */
+const DEPTH = { plant: 0.1, shadow: 0.2, wall: 0.4 } as const;
 
-/** 茂みの葉先がタイルからはみ出してよい幅(px) */
-const PLANT_MARGIN = 28;
+/** 茂みの葉先と影がタイルからはみ出してよい幅(px) */
+const PLANT_MARGIN = 44;
 
 const WALL_TILES: Record<string, number[]> = sheet.wall;
+const SKIRT_TILES: Record<string, number> = sheet.skirt;
 const SHADOW_TILES: Record<string, number> = sheet.shadow;
 
 /** 床・壁・茂みを並べる。画像が読めていなければ、図形のタイルで表示する */
@@ -22,7 +23,9 @@ export function buildTerrain(scene: Phaser.Scene, layer: Phaser.GameObjects.Laye
     layer.add(layTiles(scene, TEX.tiles, plainTiles(map), size));
     return;
   }
-  layer.add(layTiles(scene, TEX.mapTiles, groundTiles(map), size));
+  const walls = wallTiles(map);
+  layer.add(layTiles(scene, TEX.mapTiles, floorTiles(map), size));
+  layer.add(layTiles(scene, TEX.mapTiles, walls, size).setDepth(DEPTH.wall));
   layer.add(layTiles(scene, TEX.mapTiles, shadowTiles(map), size).setDepth(DEPTH.shadow));
   if (hasRaw(scene.textures, TEX.mapPlants)) plantBushes(scene, layer, map);
 }
@@ -58,10 +61,14 @@ function wallMask(map: MapData, tx: number, ty: number): string {
   return sides + corners.map((on, i) => (on ? i + 1 : '')).join('');
 }
 
-function groundTiles(map: MapData): number[][] {
-  return map.tiles.map((row, ty) =>
-    row.map((kind, tx) => pick(kind === 'wall' ? WALL_TILES[wallMask(map, tx, ty)] : sheet.floor, noise(tx, ty, 0))),
-  );
+function floorTiles(map: MapData): number[][] {
+  return map.tiles.map((row, ty) => row.map((kind, tx) => (kind === 'wall' ? -1 : pick(sheet.floor, noise(tx, ty, 0)))));
+}
+
+/** 壁と、壁の手前の面のうち1つ南の床にはみ出す分 */
+function wallTiles(map: MapData): number[][] {
+  const wall = (tx: number, ty: number) => (wallAt(map, tx, ty) ? pick(WALL_TILES[wallMask(map, tx, ty)], noise(tx, ty, 0)) : -1);
+  return map.tiles.map((row, ty) => row.map((kind, tx) => (kind === 'wall' ? wall(tx, ty) : (SKIRT_TILES[wall(tx, ty - 1)] ?? -1))));
 }
 
 function shadowTiles(map: MapData): number[][] {
@@ -109,9 +116,10 @@ function plantBushes(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, map: 
 function bushStamps(map: MapData, group: readonly TilePos[], x0: number, y0: number): Stamp[] {
   const size = map.tileSize;
   const half = size / 2;
-  const { under, shrub, fern } = sheet.plants;
+  const { under, shrub, fern, shade } = sheet.plants;
   const bushAt = (tx: number, ty: number) => map.tiles[ty]?.[tx] === 'bush';
   const stamp = (from: number[], x: number, y: number, more: Partial<Stamp> = {}): Stamp => ({ from, x, y, scale: 1, angle: 0, flip: false, alpha: 1, ...more });
+  const shades: Stamp[] = [];
   const ground: Stamp[] = [];
   const back: Stamp[] = [];
   const front: Stamp[] = [];
@@ -120,6 +128,7 @@ function bushStamps(map: MapData, group: readonly TilePos[], x0: number, y0: num
     const y = ty * size + half - y0;
     const rand = (salt: number) => noise(tx, ty, salt);
     const spread = (salt: number) => rand(salt) * 2 - 1;
+    shades.push(stamp(shade[0], x + PLANTS.shade[0], y + PLANTS.shade[1]));
     ground.push(stamp(under[0], x, y, { angle: Math.floor(rand(1) * 4) * 90 }));
     // 茂みどうしの間は、暗い下草と奥の株で埋めて、床を見せない
     const right = bushAt(tx + 1, ty);
@@ -138,5 +147,7 @@ function bushStamps(map: MapData, group: readonly TilePos[], x0: number, y0: num
       }),
     );
   }
-  return [...ground, ...back, ...front];
+  // 斜め上から見ているので、手前の株ほど上に重ねる
+  front.sort((a, b) => a.y - b.y);
+  return [...shades, ...ground, ...back, ...front];
 }

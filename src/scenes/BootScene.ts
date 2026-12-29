@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { loadSfx, prepareSfx, softenPeaks } from '../audio/sfx';
+import { paintFx } from '../fx/paint';
 import { loadSettings } from '../meta/Settings';
 import { loadSkins } from '../world/bake';
 import { generateTextures } from '../world/Textures';
@@ -16,6 +17,7 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     generateTextures(this);
+    paintFx(this.textures);
     prepareSfx(this);
     softenPeaks(this);
     this.sound.mute = !loadSettings().sound;
