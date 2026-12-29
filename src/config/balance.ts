@@ -564,7 +564,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     hp: 40,
     radius: 14,
     patrolSpeed: 60,
-    combatSpeed: 125,
+    combatSpeed: 110,
     searchSpeed: 110,
     turnRate: 420,
     sightRange: 430,
@@ -671,7 +671,7 @@ export const GRUNT = {
   flankNear: 280,
   flankFar: 380,
   flankStep: 40,
-  flankSpeed: 250,
+  flankSpeed: 215,
   /** 仲間とこの角度(度)以上離れたら、回り込みを終えて撃ち合う */
   flankDoneAngle: 75,
   /** 目指す場所を選び直す間隔 */
@@ -681,7 +681,7 @@ export const GRUNT = {
 
   /** 壁に隠れる(skills.cover): 連射の後に、近くの隠れ場所を探す範囲(タイル)と、移動の速さ(px/s) */
   coverTiles: 2,
-  coverSpeed: 165,
+  coverSpeed: 145,
   /** 隠れに行ってから出てくるまでの上限。次に撃つ時が来れば、それより早く出る。長いと待たされてテンポが崩れる */
   coverMs: 700,
   /** 壁から出て撃つまでの、最低限の間(攻撃の間隔の倍率も掛かる) */
@@ -690,7 +690,7 @@ export const GRUNT = {
   /** 畳みかける(skills.press): 相手がリロード中か弱っている間は、連射の合間の休みがこの倍率になる */
   pressPauseMul: 0.3,
   /** 弱って逃げた相手を追う速さ(px/s)と、見失ってから追い続ける時間。隠れて全回復されるのを防ぐ */
-  pressSpeed: 240,
+  pressSpeed: 210,
   pressChaseMs: 5000,
 
   /** 間合いを取る(skills.spacing): 保つ距離(px)。遠いほど、相手の狙いのぶれが大きくなる */
