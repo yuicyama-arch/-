@@ -460,34 +460,30 @@ export class RaidScene extends Phaser.Scene {
     });
   }
 
-  /** 増援の種類ごとに決めた距離だけ自機から離れ、歩いて来られる床を選ぶ。撃ち合いになるよう見通せる場所を優先する */
+  /** 決めた距離だけ自機から離れ、歩いて来られる床を選ぶ。1体ずつ、ほかの敵から一番遠い所に置いて散らばらせる */
   private waveSpots(kinds: readonly EnemyKind[]): { kind: EnemyKind; x: number; y: number }[] {
-    const { x: px, y: py } = this.player;
-    const spots: { x: number; y: number; dist: number; seen: boolean }[] = [];
-    const farthest = Math.max(...Object.values(EXTRACT.waveDist).map(([, max]) => max));
+    const [min, max] = EXTRACT.waveDist;
+    const gapTo = (p: { x: number; y: number }) => Math.min(max * 2, ...this.enemies.map((o) => Math.hypot(o.x - p.x, o.y - p.y)));
+    const spots: { x: number; y: number; gap: number }[] = [];
     for (let ty = 0; ty < this.map.height; ty++) {
       for (let tx = 0; tx < this.map.width; tx++) {
         const p = this.map.tileCenter({ tx, ty });
-        const dist = Math.hypot(p.x - px, p.y - py);
-        if (dist > farthest || this.map.isWall(tx, ty)) continue;
-        spots.push({ ...p, dist, seen: this.map.hasLineOfSight(p.x, p.y, px, py) });
+        const dist = Math.hypot(p.x - this.player.x, p.y - this.player.y);
+        if (dist >= min && dist <= max && !this.map.isWall(tx, ty)) spots.push({ ...p, gap: gapTo(p) });
       }
     }
     Phaser.Utils.Array.Shuffle(spots);
-    spots.sort((a, b) => Number(b.seen) - Number(a.seen));
 
     const picked: { kind: EnemyKind; x: number; y: number }[] = [];
     for (const kind of kinds) {
-      const [min, max] = EXTRACT.waveDist[kind];
-      const spot = spots.find(
-        (s) =>
-          s.dist >= min &&
-          s.dist <= max &&
-          [...picked, ...this.enemies].every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing) &&
-          // 経路探索は重いので、ほかの条件に合う候補だけ調べる
-          this.nav.findPath(s, this.player).length > 0,
-      );
-      if (spot) picked.push({ kind, x: spot.x, y: spot.y });
+      const spot = spots
+        .filter((s) => s.gap > 0)
+        .sort((a, b) => b.gap - a.gap)
+        // 経路探索は重いので、遠い順に調べて最初に見つかった所で止める
+        .find((s) => this.nav.findPath(s, this.player).length > 0);
+      if (!spot) continue;
+      picked.push({ kind, x: spot.x, y: spot.y });
+      for (const s of spots) s.gap = Math.min(s.gap, Math.hypot(spot.x - s.x, spot.y - s.y));
     }
     return picked;
   }
@@ -599,11 +595,10 @@ export class RaidScene extends Phaser.Scene {
     this.fx.shot(from.x, from.y, p.facing, { barrel, flash: def.flash, casing: true });
     playSfx(this, SHOT_SFX[def.id]);
 
-    if (def.noiseRange > 0) {
-      this.fx.ping(p.x, p.y, def.noiseRange);
-      for (const e of this.enemies) {
-        if (Math.hypot(e.x - p.x, e.y - p.y) <= def.noiseRange) e.brain.alertTo(p.x, p.y);
-      }
+    // 連射する銃で出し続けると画面がうるさいので、広がる輪は単発の DMR だけに出す
+    if (def.id === 'dmr_heron') this.fx.ping(p.x, p.y, def.noiseRange);
+    for (const e of this.enemies) {
+      if (Math.hypot(e.x - p.x, e.y - p.y) <= def.noiseRange) e.brain.hear(p.x, p.y);
     }
   }
 
