@@ -222,6 +222,18 @@ export class MapData {
     return moved;
   }
 
+  /** from から (dx, dy) だけ歩いた時に着く所。壁に当たれば、そこで止まるか、壁に沿って滑る */
+  walk(from: { x: number; y: number }, dx: number, dy: number): { x: number; y: number } {
+    const p = { x: from.x, y: from.y };
+    const steps = Math.ceil(Math.hypot(dx, dy) / WALL_BODY.half);
+    for (let i = 0; i < steps; i++) {
+      p.x += dx / steps;
+      p.y += dy / steps;
+      this.pushOutOfWalls(p);
+    }
+    return p;
+  }
+
   /** (x, y) から angle の向きへ、壁の少し手前までの距離。銃や腕を伸ばせる長さ */
   distanceToWall(x: number, y: number, angle: number, maxDist: number): number {
     const hit = this.raycastWall(x, y, Math.cos(angle), Math.sin(angle), maxDist);
