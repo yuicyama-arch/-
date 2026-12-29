@@ -32,6 +32,8 @@ export const SFX = {
   pickup: 'sfx_pickup',
   warning: 'sfx_warning',
   alarm: 'sfx_alarm',
+  siren: 'sfx_siren',
+  gateOpen: 'sfx_gate_open',
   extractTick: 'sfx_extract_tick',
   extracted: 'sfx_extracted',
   timeUp: 'sfx_time_up',
@@ -265,6 +267,29 @@ const VOICES: Record<Exclude<SfxName, RecordedOnly>, VoiceSpec> = {
   alarm: {
     seconds: 0.95,
     make: () => mix(0.5, tone(0, 620, 6), tone(0.16, 465, 6), tone(0.42, 620, 6), tone(0.58, 465, 6)),
+  },
+  // 脱出ゾーンの警報。割れたブザーを2秒に3回
+  siren: {
+    seconds: 2,
+    make: () => {
+      const EVERY = 2 / 3;
+      const LENGTH = 0.52;
+      const buzz = (t: number, freq: number) => [1, 2, 3, 4, 5, 7].reduce((sum, n) => sum + Math.sin(TAU * freq * n * t) / n, 0);
+      return (t) => {
+        const u = t % EVERY;
+        const level = Math.max(0, Math.min(1, u * 120, (LENGTH - u) * 60));
+        return Math.tanh(buzz(t, 311) + buzz(t, 317) * 0.8) * 0.5 * level;
+      };
+    },
+  },
+  // 錠が外れ、鉄の扉が滑って、奥で止まる
+  gateOpen: {
+    seconds: 0.75,
+    make: (rate) => {
+      const rumble = filteredNoise(rate, (t) => 1500 + 600 * Math.sin(TAU * 19 * t));
+      const parts = mix(1, click(0, 520), click(0.03, 900), click(0.42, 420), click(0.45, 700));
+      return (t) => parts(t) * 0.8 + rumble(t) * 1.3 * Math.max(0, Math.min(1, (t - 0.04) * 25, (0.44 - t) * 25));
+    },
   },
   extractTick: { seconds: 0.2, make: () => mix(0.6, tone(0, 660, 18)) },
   extracted: {

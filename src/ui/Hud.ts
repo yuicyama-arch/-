@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CONTROLS, EXTRACT, FEEL, PLAYER } from '../config/balance';
+import { CONTROLS, FEEL, PLAYER } from '../config/balance';
 import type { Player } from '../entities/Player';
 import { controlHitRadius, controlRadius } from '../input/ControlLayout';
 import type { TouchControls } from '../input/TouchControls';
@@ -53,7 +53,7 @@ export class Hud {
   private counters: Record<'kills' | 'scrap' | 'blueprint', Counter>;
   private timerText: Phaser.GameObjects.Text;
   private banner: Phaser.GameObjects.Text;
-  private extractText: Phaser.GameObjects.Text;
+  private gateText: Phaser.GameObjects.Text;
   private warnVignette: Phaser.GameObjects.Image;
   private minimap: Phaser.GameObjects.Image;
   /** 今の武器の銃声が届く範囲 */
@@ -128,7 +128,7 @@ export class Hud {
 
     this.timerText = text(26, '#ffffff', true).setOrigin(0.5, 0).setStroke('#14171c', 4);
     this.banner = text(22, '#ffffff', true).setOrigin(0.5).setStroke('#14171c', 5).setVisible(false);
-    this.extractText = text(30, '#7dffa8', true).setOrigin(0.5).setStroke('#14171c', 5).setVisible(false);
+    this.gateText = text(30, '#7dffa8', true).setOrigin(0.5).setStroke('#14171c', 5).setVisible(false);
 
     this.buildMinimapTexture(map);
     this.minimap = mk(MINIMAP_TEX, 1, 0.85).setOrigin(0).setVisible(true);
@@ -206,7 +206,7 @@ export class Hud {
     this.guideText.setPosition(w / 2, 44);
     const below = this.guideText.visible ? 44 + this.guideText.height + 20 : 0;
     this.banner.setPosition(w / 2, Math.max(h * 0.21, below));
-    this.extractText.setPosition(w / 2, this.banner.y + h * 0.09);
+    this.gateText.setPosition(w / 2, this.banner.y + h * 0.09);
     this.minimap.setPosition(this.minimapLeft(), MARGIN);
 
     const { x: bx, y: by } = this.controls.position('reload');
@@ -321,10 +321,8 @@ export class Hud {
     const sec = Math.ceil(raid.remainingMs / 1000);
     this.timerText.setText(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
 
-    this.extractText.setVisible(raid.extracting);
-    if (raid.extracting) {
-      this.extractText.setText(`脱出まで ${(((1 - raid.extractProgress) * EXTRACT.holdMs) / 1000).toFixed(1)}`);
-    }
+    this.gateText.setVisible(raid.waitingGate && !raid.outcome);
+    if (raid.waitingGate) this.gateText.setText(`扉が開くまで ${(raid.gateRemainingMs / 1000).toFixed(1)}`);
 
     const k = MINIMAP_SIZE / map.widthPx;
     const { x, y } = this.minimap;

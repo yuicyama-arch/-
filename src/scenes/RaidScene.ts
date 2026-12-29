@@ -37,6 +37,7 @@ import { weaponAt } from '../logic/Upgrades';
 import { commitRun, commitTutorial, loadSave } from '../meta/Save';
 import { drawArc, Hud } from '../ui/Hud';
 import { resolution, setResolution, useScreenCamera, useZoom } from '../ui/view';
+import { Gate } from '../world/Gate';
 import { LootField, type Crate } from '../world/LootField';
 import { MapData, type RawMap } from '../world/MapData';
 import { buildTerrain } from '../world/Terrain';
@@ -57,7 +58,7 @@ const GUIDE: Record<TutorialStep, string> = {
   crate: '矢印の木箱に近づくと、自動で開く',
   fight: '右側を押さえて動かすと、狙って撃つ\n軽くタップすると、近くの敵を自動で狙う',
   reload: 'リロードボタンで、弾を込める',
-  extract: '緑の脱出ゾーンへ。3秒とどまれば脱出成功',
+  extract: `緑の円を踏むと警報が鳴り、${EXTRACT.gateMs / 1000}秒後に扉が開く`,
 };
 
 /** 細かさを変えても速くならなかったことを、次のランでも覚えておくため、場面の外に置く */
@@ -85,6 +86,7 @@ export class RaidScene extends Phaser.Scene {
   private nav!: NavGrid;
   private raid!: RaidState;
   private loot!: LootField;
+  private gate!: Gate;
   private zone!: { x: number; y: number };
   private zoneGfx!: Phaser.GameObjects.Graphics;
   /** 揺れるカメラに映るもの / 画面に固定されるもの */
@@ -145,8 +147,6 @@ export class RaidScene extends Phaser.Scene {
 
     this.map = new MapData(mapJson as RawMap);
     this.nav = new NavGrid(this.map);
-    buildTerrain(this, this.worldLayer, this.map);
-    this.shadows = new Shadows(this, this.worldLayer);
 
     this.physics.world.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
     const save = loadSave();
@@ -159,6 +159,10 @@ export class RaidScene extends Phaser.Scene {
       ? tutorialSetup(this.map)
       : rollSetup(this.map, this.plan.squads, this.registry.get(LAST_SPAWN) ?? null, Math.random);
     this.registry.set(LAST_SPAWN, setup.spawn);
+    this.map.setGate(setup.gate);
+    buildTerrain(this, this.worldLayer, this.map);
+    this.gate = new Gate(this, this.worldLayer, this.map);
+    this.shadows = new Shadows(this, this.worldLayer);
     const spawn = this.map.tileCenter(setup.spawn);
     this.player = new Player(this, this.worldLayer, this.shadows, spawn.x, spawn.y, weaponAt(data.weapon, save.weapons[data.weapon]));
     // 壁ではなく、マップの中央を向いて始める
@@ -419,19 +423,31 @@ export class RaidScene extends Phaser.Scene {
   }
 
   private stepRaid(dt: number): void {
-    const inZone = Math.hypot(this.player.x - this.zone.x, this.player.y - this.zone.y) <= EXTRACT.radius;
-    const e = this.raid.step(dt, inZone);
+    const onZone = Math.hypot(this.player.x - this.zone.x, this.player.y - this.zone.y) <= EXTRACT.radius;
+    const e = this.raid.step(dt, onZone, this.map.isGateAt(this.player.x, this.player.y));
 
     if (e.warningStarted) {
       this.hud.startWarning();
       this.hud.showBanner('残り30秒 脱出しろ!', '#ff6a55');
       playSfx(this, 'alarm', { detune: 0 });
-    } else if (e.warningBeep && !this.raid.extracting) {
+    } else if (e.warningBeep && !this.raid.waitingGate) {
       playSfx(this, 'warning', { detune: 0 });
     }
+    if (e.alarmStarted) {
+      this.hud.showBanner('警報! 敵が来る', '#ff6a55', EXTRACT.alarmMs - 300);
+      if (this.tutorial) this.hud.setGuide('扉が開くまで、敵をしのぐ');
+      playSfx(this, 'siren', { detune: 0 });
+    }
     if (e.waveCalled !== null) this.callWave(e.waveCalled);
-    // 3・2・1 を同じ調子で鳴らし、0 で脱出成功の曲につなげる。ほかの合図は重ねない
-    if (e.extractTick) playSfx(this, 'extractTick', { detune: 0 });
+    // 3・2・1 を同じ調子で鳴らし、0 で扉が開く。ほかの合図は重ねない
+    if (e.gateTick) playSfx(this, 'extractTick', { detune: 0 });
+    if (e.gateOpened) {
+      this.map.openGate();
+      this.gate.open();
+      this.hud.showBanner('扉が開いた! 抜けろ', '#7dffa8');
+      if (this.tutorial) this.hud.setGuide('扉を抜けると、脱出成功');
+      playSfx(this, 'gateOpen', { detune: 0 });
+    }
 
     if (!e.ended) return;
     if (this.raid.outcome === 'extracted') {
@@ -445,7 +461,7 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
-  /** 増援を呼ぶ。踏んだ時(order が 0)は近くと遠くへ同時に、その後は1組ずつ、自機の射程の中へ。どの組も同じ小隊として動く */
+  /** 増援を呼ぶ。警報の後(order が 0)は近くと遠くへ同時に、その後は1組ずつ、自機の射程の中へ。どの組も同じ小隊として動く */
   private callWave(order: number): void {
     const { near, far, later } = this.plan.wave;
     if (order === 0) {
@@ -502,13 +518,16 @@ export class RaidScene extends Phaser.Scene {
     facts.movedPx += (PLAYER.speed * c.moveMag * dt) / 1000;
     facts.kills = this.raid.kills;
     facts.reloaded = weapon.reloading || weapon.ammo === weapon.def.magazine;
-    if (!tutorial.step(facts)) return;
+    // 円を踏んだ後は、扉の案内を優先する
+    if (this.raid.waitingGate || this.raid.gateOpen || !tutorial.step(facts)) return;
     this.hud.setGuide(GUIDE[tutorial.current]);
     playSfx(this, 'extractTick', { detune: 500 });
   }
 
   /** チュートリアルで次に向かう場所 */
   private guideTarget(): { x: number; y: number } | null {
+    if (this.tutorial && this.raid.gateOpen) return this.gate.center;
+    if (this.raid.waitingGate) return null;
     switch (this.tutorial?.current) {
       case 'crate':
         return this.loot.crates[0] ?? null;
@@ -782,12 +801,17 @@ export class RaidScene extends Phaser.Scene {
 
   private drawZone(time: number): void {
     const { x, y } = this.zone;
+    const { raid } = this;
+    this.gate.update(time, raid.alarming);
     const pulse = 0.5 + 0.5 * Math.sin(time / 260);
     const g = this.zoneGfx;
     g.clear();
-    g.fillStyle(0x3fdc7a, 0.12 + 0.08 * pulse).fillCircle(x, y, EXTRACT.radius);
-    g.lineStyle(3, 0x5fe08a, 0.5 + 0.4 * pulse).strokeCircle(x, y, EXTRACT.radius);
-    drawArc(g, x, y, EXTRACT.radius - 8, this.raid.extractProgress, 0xd8ffe5, 8);
+    // 扉が開いたら、円の役目は終わり
+    if (raid.gateOpen) return;
+    const [fill, line] = raid.waitingGate ? [0xff4a3a, 0xff7a66] : [0x3fdc7a, 0x5fe08a];
+    g.fillStyle(fill, 0.12 + 0.08 * pulse).fillCircle(x, y, EXTRACT.radius);
+    g.lineStyle(3, line, 0.5 + 0.4 * pulse).strokeCircle(x, y, EXTRACT.radius);
+    if (raid.waitingGate) drawArc(g, x, y, EXTRACT.radius - 8, 1 - raid.gateRemainingMs / EXTRACT.gateMs, 0xffd8d0, 8);
   }
 
   private drawAimLine(time: number): void {
