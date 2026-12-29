@@ -13,10 +13,14 @@ export interface RaidEvents {
   warningStarted: boolean;
   /** 警告音を鳴らすタイミング */
   warningBeep: boolean;
-  /** 増援を呼ぶ。値は何組目か(0 は、初めて脱出ゾーンに入った時)。呼ばない時は null */
+  /** 脱出ゾーンを初めて踏んだ */
+  alarmStarted: boolean;
+  /** 増援を呼ぶ。値は何組目か(0 は、警報が鳴り終わった時)。呼ばない時は null */
   waveCalled: number | null;
-  /** 脱出まで残り3・2・1秒になった。0 は脱出成功なので含めない */
-  extractTick: boolean;
+  /** 扉が開くまで残り3・2・1秒になった */
+  gateTick: boolean;
+  /** 扉が開いた */
+  gateOpened: boolean;
   /** このフレームでランが終わった */
   ended: boolean;
 }
@@ -29,18 +33,17 @@ export class RaidState {
   kills = 0;
   readonly loot: LootBag = { scrap: 0, blueprint: 0 };
   outcome: Outcome | null = null;
-  /** 脱出ゾーンに滞在中 */
-  extracting = false;
 
-  private extractMs = 0;
-  /** 初めて脱出ゾーンに入ってからの時間と、呼んだ増援の組の数 */
-  private waveMs = 0;
+  /** 初めて脱出ゾーンを踏んでからの時間。踏むまでは null */
+  private alarmMs: number | null = null;
   private wavesCalled = 0;
   private readonly events: RaidEvents = {
     warningStarted: false,
     warningBeep: false,
+    alarmStarted: false,
     waveCalled: null,
-    extractTick: false,
+    gateTick: false,
+    gateOpened: false,
     ended: false,
   };
 
@@ -52,23 +55,37 @@ export class RaidState {
     return this.remainingMs <= RAID.warningAtMs;
   }
 
-  /** 脱出の進み具合 0〜1 */
-  get extractProgress(): number {
-    return Math.min(1, this.extractMs / EXTRACT.holdMs);
+  /** 警報が鳴っている間 */
+  get alarming(): boolean {
+    return this.alarmMs !== null && this.alarmMs < EXTRACT.alarmMs;
   }
 
-  step(dtMs: number, inZone: boolean): RaidEvents {
+  /** 踏んだ後、扉が開くのを待っている間 */
+  get waitingGate(): boolean {
+    return this.alarmMs !== null && this.alarmMs < EXTRACT.gateMs;
+  }
+
+  get gateOpen(): boolean {
+    return this.alarmMs !== null && this.alarmMs >= EXTRACT.gateMs;
+  }
+
+  /** 扉が開くまでの残り時間 */
+  get gateRemainingMs(): number {
+    return Math.max(0, EXTRACT.gateMs - (this.alarmMs ?? 0));
+  }
+
+  /** onZone は脱出ゾーンの中、inGate は扉のある所にいるか */
+  step(dtMs: number, onZone: boolean, inGate: boolean): RaidEvents {
     const e = this.events;
-    e.warningStarted = e.warningBeep = e.extractTick = e.ended = false;
+    e.warningStarted = e.warningBeep = e.alarmStarted = e.gateTick = e.gateOpened = e.ended = false;
     e.waveCalled = null;
     if (this.outcome) return e;
 
     this.stepTimer(dtMs, e);
-    this.stepExtract(dtMs, inZone, e);
-    this.stepWaves(dtMs, inZone, e);
+    this.stepGate(dtMs, onZone, e);
 
     // 同時に満たしたら脱出を優先する
-    if (this.extractMs >= EXTRACT.holdMs) this.end('extracted');
+    if (this.gateOpen && inGate) this.end('extracted');
     else if (this.remainingMs === 0) this.end('timeout');
     e.ended = this.outcome !== null;
     return e;
@@ -78,7 +95,6 @@ export class RaidState {
   end(outcome: Outcome): boolean {
     if (this.outcome) return false;
     this.outcome = outcome;
-    this.extracting = false;
     return true;
   }
 
@@ -93,22 +109,20 @@ export class RaidState {
     }
   }
 
-  /** 一度始まったら、ゾーンを出ても続ける。出入りで増援を止められないようにするため */
-  private stepWaves(dtMs: number, inZone: boolean, e: RaidEvents): void {
-    if (this.wavesCalled === 0 && !inZone) return;
-    if (this.wavesCalled > 0) this.waveMs += dtMs;
-    if (this.waveMs < this.wavesCalled * EXTRACT.waveEveryMs || this.extractMs >= EXTRACT.holdMs) return;
-    e.waveCalled = this.wavesCalled++;
-  }
-
-  private stepExtract(dtMs: number, inZone: boolean, e: RaidEvents): void {
-    this.extracting = inZone;
-    if (!inZone) {
-      this.extractMs = Math.max(0, this.extractMs - dtMs * EXTRACT.decay);
+  /** 一度踏んだら、ゾーンを出ても進む。扉は開いたら閉じない */
+  private stepGate(dtMs: number, onZone: boolean, e: RaidEvents): void {
+    if (this.alarmMs === null) {
+      if (!onZone) return;
+      this.alarmMs = 0;
+      e.alarmStarted = true;
       return;
     }
-    const before = Math.ceil(this.extractMs / 1000);
-    this.extractMs += dtMs;
-    e.extractTick = Math.ceil(this.extractMs / 1000) !== before && this.extractMs < EXTRACT.holdMs;
+    const before = this.gateRemainingMs;
+    this.alarmMs += dtMs;
+    const after = this.gateRemainingMs;
+    e.gateOpened = before > 0 && after === 0;
+    const sec = Math.ceil(after / 1000);
+    e.gateTick = sec !== Math.ceil(before / 1000) && sec > 0 && sec <= EXTRACT.gateTickFrom;
+    if (this.alarmMs >= EXTRACT.alarmMs + this.wavesCalled * EXTRACT.waveEveryMs) e.waveCalled = this.wavesCalled++;
   }
 }

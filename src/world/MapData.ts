@@ -54,6 +54,10 @@ export class MapData {
   readonly enemySpots: Record<SpotArea, readonly TilePos[]>;
   readonly tutorial: TutorialSpots;
   readonly bushes: TilePos[] = [];
+  /** 脱出の扉。閉じている間は壁と同じで、openGate で通れるようになる */
+  gate: readonly TilePos[] = [];
+  /** 弾も人も通れない所 [ty][tx] */
+  private readonly solid: boolean[][];
   /** 壁でも茂みでもない床 */
   readonly floors: TilePos[] = [];
 
@@ -90,12 +94,29 @@ export class MapData {
         }
       });
     });
+    this.solid = this.tiles.map((row) => row.map((kind) => kind === 'wall'));
     this.tiles.forEach((row, ty) => row.forEach((kind, tx) => kind === 'floor' && this.floors.push({ tx, ty })));
   }
 
   isWall(tx: number, ty: number): boolean {
     if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) return true;
-    return this.tiles[ty][tx] === 'wall';
+    return this.solid[ty][tx];
+  }
+
+  /** 外周の壁の一部を、閉じた扉に置き換える */
+  setGate(gate: readonly TilePos[]): void {
+    this.gate = gate;
+    for (const { tx, ty } of gate) this.tiles[ty][tx] = 'floor';
+  }
+
+  openGate(): void {
+    for (const { tx, ty } of this.gate) this.solid[ty][tx] = false;
+  }
+
+  isGateAt(x: number, y: number): boolean {
+    const tx = Math.floor(x / this.tileSize);
+    const ty = Math.floor(y / this.tileSize);
+    return this.gate.some((g) => g.tx === tx && g.ty === ty);
   }
 
   isBushAt(x: number, y: number): boolean {
@@ -121,7 +142,7 @@ export class MapData {
     for (let ty = 0; ty < this.height; ty++) {
       let runStart = -1;
       for (let tx = 0; tx <= this.width; tx++) {
-        const wall = tx < this.width && this.tiles[ty][tx] === 'wall';
+        const wall = tx < this.width && this.solid[ty][tx];
         if (wall && runStart < 0) runStart = tx;
         if (!wall && runStart >= 0) {
           rects.push({ x: runStart * ts, y: ty * ts, w: (tx - runStart) * ts, h: ts });
