@@ -154,7 +154,7 @@ export class RaidScene extends Phaser.Scene {
     Object.assign(this.facts, { movedPx: 0, cratesOpened: 0, kills: 0, reloaded: false } satisfies TutorialFacts);
     this.stage = data.tutorial ? 1 : save.stage;
     this.plan = levelPlan(this.stage);
-    if (data.tutorial) this.plan.waves = [[...TUTORIAL.wave]];
+    if (data.tutorial) this.plan.wave = { near: [...TUTORIAL.wave], far: [], later: [] };
     const setup = data.tutorial
       ? tutorialSetup(this.map)
       : rollSetup(this.map, this.plan.squads, this.registry.get(LAST_SPAWN) ?? null, Math.random);
@@ -445,50 +445,54 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
-  /** 脱出を始めた自機を囲むように、増援の1組を呼ぶ。どの組も同じ小隊として動く */
+  /** 増援を呼ぶ。踏んだ時(order が 0)は近くと遠くへ同時に、その後は1組ずつ、自機の射程の中へ。どの組も同じ小隊として動く */
   private callWave(order: number): void {
-    const kinds = this.plan.waves[order];
-    if (!kinds) return;
-    this.hud.showBanner(order === 0 ? '増援が来る! 持ちこたえろ' : 'さらに増援!', '#ffd84a');
-    if (order === 0) this.waveSquad = new SquadLink();
-    const squad = this.waveSquad;
-    this.waveSpots(kinds).forEach((p) => {
-      const g = new Enemy(this, this.worldLayer, this.shadows, p.kind, p.x, p.y, squad, this.map, this.nav, this.plan.threat);
+    const { near, far, later } = this.plan.wave;
+    if (order === 0) {
+      this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
+      this.waveSquad = new SquadLink();
+      this.spawnWave(near, EXTRACT.waveNear);
+      this.spawnWave(far, EXTRACT.waveFar);
+    } else if (later[order - 1]) {
+      this.hud.showBanner('さらに増援!', '#ffd84a');
+      const { range } = this.player.weapon.def;
+      const [min, max] = EXTRACT.waveInRange;
+      this.spawnWave(later[order - 1], [range * min, range * max]);
+    }
+  }
+
+  private spawnWave(kinds: readonly EnemyKind[], distance: readonly [number, number]): void {
+    for (const kind of kinds) {
+      const p = this.waveSpot(distance);
+      if (!p) continue;
+      const g = new Enemy(this, this.worldLayer, this.shadows, kind, p.x, p.y, this.waveSquad, this.map, this.nav, this.plan.threat);
       this.enemies.push(g);
       this.targets.push(g);
       this.enemyGroup.add(g);
       g.brain.facing = Math.atan2(this.player.y - p.y, this.player.x - p.x);
       g.brain.alertTo(this.player.x, this.player.y);
       this.fx.arrival(p.x, p.y);
-    });
+    }
   }
 
-  /** 決めた距離だけ自機から離れ、歩いて来られる床を選ぶ。1体ずつ、ほかの敵から一番遠い所に置いて散らばらせる */
-  private waveSpots(kinds: readonly EnemyKind[]): { kind: EnemyKind; x: number; y: number }[] {
-    const [min, max] = EXTRACT.waveDist;
-    const gapTo = (p: { x: number; y: number }) => Math.min(max * 2, ...this.enemies.map((o) => Math.hypot(o.x - p.x, o.y - p.y)));
+  /** 自機からの距離が [min, max] で、歩いて来られる床を選ぶ。ほかの敵と間隔が取れる所を優先し、なければ一番離れた所にする */
+  private waveSpot([min, max]: readonly [number, number]): { x: number; y: number } | null {
     const spots: { x: number; y: number; gap: number }[] = [];
     for (let ty = 0; ty < this.map.height; ty++) {
       for (let tx = 0; tx < this.map.width; tx++) {
         const p = this.map.tileCenter({ tx, ty });
         const dist = Math.hypot(p.x - this.player.x, p.y - this.player.y);
-        if (dist >= min && dist <= max && !this.map.isWall(tx, ty)) spots.push({ ...p, gap: gapTo(p) });
+        if (dist < min || dist > max || this.map.isWall(tx, ty)) continue;
+        const gap = Math.min(EXTRACT.waveSpacing, ...this.enemies.map((o) => Math.hypot(o.x - p.x, o.y - p.y)));
+        spots.push({ ...p, gap });
       }
     }
-    Phaser.Utils.Array.Shuffle(spots);
-
-    const picked: { kind: EnemyKind; x: number; y: number }[] = [];
-    for (const kind of kinds) {
-      const spot = spots
-        .filter((s) => s.gap > 0)
+    // 経路探索は重いので、最初に見つかった所で止める
+    return (
+      Phaser.Utils.Array.Shuffle(spots)
         .sort((a, b) => b.gap - a.gap)
-        // 経路探索は重いので、遠い順に調べて最初に見つかった所で止める
-        .find((s) => this.nav.findPath(s, this.player).length > 0);
-      if (!spot) continue;
-      picked.push({ kind, x: spot.x, y: spot.y });
-      for (const s of spots) s.gap = Math.min(s.gap, Math.hypot(spot.x - s.x, spot.y - s.y));
-    }
-    return picked;
+        .find((s) => this.nav.findPath(s, this.player).length > 0) ?? null
+    );
   }
 
   private stepTutorial(dt: number, c: ControlState): void {
@@ -598,6 +602,7 @@ export class RaidScene extends Phaser.Scene {
     this.fx.shot(from.x, from.y, p.facing, { barrel, flash: def.flash, casing: true });
     playSfx(this, SHOT_SFX[def.id]);
 
+    this.hud.flashNoise();
     // 連射する銃で出し続けると画面がうるさいので、広がる輪は単発の DMR だけに出す
     if (def.id === 'dmr_heron') this.fx.ping(p.x, p.y, def.noiseRange);
     for (const e of this.enemies) {

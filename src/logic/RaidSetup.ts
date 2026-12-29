@@ -24,7 +24,7 @@ export function rollSetup(map: MapData, plan: readonly Squad[], lastSpawn: TileP
   /** 条件に合う候補から count 個選ぶ。互いの間隔が取れなければ、間隔を詰めて選び直す */
   const pick = (from: readonly TilePos[], count: number, gap: number, ok: (p: TilePos) => boolean, taken: readonly TilePos[] = []): TilePos[] => {
     const pool = shuffle(from.filter(ok), rng);
-    for (let g = gap; ; g = g > map.tileSize ? g / 2 : 0) {
+    for (let g = gap; ; g = g > map.tileSize ? g * 0.85 : 0) {
       const picked: TilePos[] = [];
       for (const p of pool) {
         if (picked.length === count) break;
@@ -34,13 +34,15 @@ export function rollSetup(map: MapData, plan: readonly Squad[], lastSpawn: TileP
     }
   };
 
-  const [extract] = pick(map.extracts, 1, 0, () => true);
-  const [spawn] = pick(map.spawns, 1, 0, (p) => dist(p, extract) >= SETUP.spawnToExtract && !(lastSpawn && dist(p, lastSpawn) === 0));
+  const [spawn] = pick(map.spawns, 1, 0, (p) => !(lastSpawn && dist(p, lastSpawn) === 0));
+  // 脱出ゾーンは、丸ごと収まる開けた床ならどこにでも出る
+  const open = (p: TilePos) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => map.tiles[p.ty + dy]?.[p.tx + dx] === 'floor'));
+  const [extract] = pick(map.floors, 1, 0, (p) => dist(p, spawn) >= SETUP.spawnToExtract && open(p));
 
   const farEnough = (min: number) => (p: TilePos) => dist(p, spawn) >= min && dist(p, extract) >= SETUP.enemyToExtract;
   const squads: RaidSetup['squads'] = [];
   for (const area of ['center', 'outer', 'sniper'] as const) {
-    const groups = plan.filter((s) => s.area === area);
+    const groups = plan.filter((s) => s.area === area && (area === 'sniper' || s.members.length > 1));
     const sniper = area === 'sniper';
     const spots = pick(
       map.enemySpots[area],
@@ -52,12 +54,24 @@ export function rollSetup(map: MapData, plan: readonly Squad[], lastSpawn: TileP
     spots.forEach((at, i) => squads.push({ at, members: groups[i].members }));
   }
 
+  // 1体だけの敵は、候補地ではなく、空いた床に散らばらせる
+  const middle = { tx: (map.width - 1) / 2, ty: (map.height - 1) / 2 };
+  for (const area of ['center', 'outer'] as const) {
+    const alone = plan.filter((s) => s.area === area && s.members.length === 1);
+    const inArea = (p: TilePos) => dist(p, middle) <= SETUP.centerRadius === (area === 'center');
+    const ok = farEnough(SETUP.squadToSpawn);
+    pick(map.floors, alone.length, SETUP.aloneGap, (p) => inArea(p) && ok(p), squads.map((s) => s.at)).forEach((at, i) =>
+      squads.push({ at, members: alone[i].members }),
+    );
+  }
+
+  const offZone = (p: TilePos) => dist(p, extract) >= SETUP.crateToExtract;
   return {
     spawn,
     extract,
     squads,
-    crates: pick(map.crateSpots, SETUP.crates, SETUP.crateGap, () => true),
-    milcrates: pick(map.milcrateSpots, SETUP.milcrates, SETUP.milcrateGap, () => true),
+    crates: pick(map.crateSpots, SETUP.crates, SETUP.crateGap, offZone),
+    milcrates: pick(map.milcrateSpots, SETUP.milcrates, SETUP.milcrateGap, offZone),
   };
 }
 
