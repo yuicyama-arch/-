@@ -17,6 +17,8 @@ const HP_BAR = { w: 170, h: 12 } as const;
 const MARGIN = 12;
 const MINIMAP_SIZE = 84;
 const MINIMAP_TEX = 'minimap';
+/** 銃声の範囲の丸を描く点の数 */
+const NOISE_POINTS = 48;
 
 export interface HudContext {
   controls: TouchControls;
@@ -54,6 +56,9 @@ export class Hud {
   private extractText: Phaser.GameObjects.Text;
   private warnVignette: Phaser.GameObjects.Image;
   private minimap: Phaser.GameObjects.Image;
+  /** 今の武器の銃声が届く範囲 */
+  private mapNoise: Phaser.GameObjects.Graphics;
+  private noiseMs = 0;
   private mapSelf: Phaser.GameObjects.Arc;
   private mapZone: Phaser.GameObjects.Arc;
   private reloadBtn: Phaser.GameObjects.Image;
@@ -130,7 +135,8 @@ export class Hud {
     this.minimap.setDisplaySize(MINIMAP_SIZE, MINIMAP_SIZE);
     this.mapZone = scene.add.circle(0, 0, 5, 0x5fe08a).setDepth(5);
     this.mapSelf = scene.add.circle(0, 0, 3, 0xf2b532).setDepth(6);
-    layer.add([this.mapZone, this.mapSelf]);
+    this.mapNoise = scene.add.graphics().setDepth(4);
+    layer.add([this.mapNoise, this.mapZone, this.mapSelf]);
     scene.tweens.add({ targets: this.mapZone, scale: 1.5, alpha: 0.5, duration: 600, yoyo: true, repeat: -1 });
 
     // リロードボタン(残弾表示を兼ねる)。右スティックを奪わないよう伝播を止める
@@ -322,8 +328,34 @@ export class Hud {
 
     const k = MINIMAP_SIZE / map.widthPx;
     const { x, y } = this.minimap;
+    this.drawNoise(k);
     this.mapSelf.setPosition(x + this.player.x * k, y + this.player.y * k);
     this.mapZone.setPosition(x + zone.x * k, y + zone.y * k);
+  }
+
+  /** 銃声が届く範囲を、ミニマップに赤い丸で出す。撃つと濃くなる。地図からはみ出す所は、縁で切る */
+  private drawNoise(k: number): void {
+    this.noiseMs = Math.max(0, this.noiseMs - this.scene.game.loop.delta);
+    const heat = this.noiseMs / FEEL.mapNoiseMs;
+    const r = this.player.weapon.def.noiseRange * k;
+    const inside = (v: number) => Math.min(MINIMAP_SIZE, Math.max(0, v));
+    const points: Phaser.Types.Math.Vector2Like[] = [];
+    for (let i = 0; i < NOISE_POINTS; i++) {
+      const a = (i / NOISE_POINTS) * Math.PI * 2;
+      points.push({ x: inside(this.player.x * k + Math.cos(a) * r), y: inside(this.player.y * k + Math.sin(a) * r) });
+    }
+    this.mapNoise
+      .clear()
+      .setPosition(this.minimap.x, this.minimap.y)
+      .fillStyle(0xff4a3a, 0.12 + 0.3 * heat)
+      .fillPoints(points as Phaser.Math.Vector2[], true)
+      .lineStyle(1.5, 0xff4a3a, 0.7 + 0.3 * heat)
+      .strokePoints(points as Phaser.Math.Vector2[], true, true);
+  }
+
+  /** 撃った瞬間に、銃声の範囲を濃くする */
+  flashNoise(): void {
+    this.noiseMs = FEEL.mapNoiseMs;
   }
 
   private drawHp(): void {

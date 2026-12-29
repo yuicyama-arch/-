@@ -55,6 +55,8 @@ export class MapData {
   readonly enemySpots: Record<SpotArea, readonly TilePos[]>;
   readonly tutorial: TutorialSpots;
   readonly bushes: TilePos[] = [];
+  /** 壁でも茂みでもない床 */
+  readonly floors: TilePos[] = [];
 
   constructor(raw: RawMap) {
     this.width = raw.width;
@@ -92,6 +94,7 @@ export class MapData {
         }
       });
     });
+    this.tiles.forEach((row, ty) => row.forEach((kind, tx) => kind === 'floor' && this.floors.push({ tx, ty })));
   }
 
   isWall(tx: number, ty: number): boolean {

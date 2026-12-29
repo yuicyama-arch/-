@@ -166,12 +166,14 @@ export const EXTRACT = {
   radius: 84,
   /** ゾーンを出た時に進み具合が減る速さ(滞在時に対する倍率) */
   decay: 1.5,
-  /**
-   * 増援が湧く場所: 自機からの距離(px)の [最小, 最大]。スマホの画面の外になる距離にする(目の前に湧くのを防ぐ)。
-   * この中で、ほかの敵からできるだけ離れた所を選び、まわりに散らばらせる
-   */
-  waveDist: [480, 700],
-  /** 増援を分けて出す時(LEVELS.waveSplit)の、組と組の間の時間。初めてゾーンに入った時から数え、途中で出ても止めない */
+  /** 増援が湧く場所: 踏んだ時に出る2組の、自機からの距離(px)の [最小, 最大] */
+  waveNear: [280, 400],
+  waveFar: [480, 640],
+  /** 続きの組は、持っている武器の射程に対するこの割合の距離に湧く */
+  waveInRange: [0.75, 1],
+  /** 増援どうしの間隔(px) */
+  waveSpacing: 120,
+  /** 続きの組(LEVELS.wave.later)が湧く間隔。初めてゾーンに入った時から数え、途中で出ても止めない */
   waveEveryMs: 3000,
 } as const;
 
@@ -770,12 +772,14 @@ export type ThreatScale = 'reaction' | 'interval' | 'speed' | 'bulletSpeed' | 'd
 /** 敵1体と、その敵が出始めるレベル。以降のレベルには必ず出る */
 export type EnemyEntry = readonly [kind: EnemyKind, fromLevel: number];
 
+/** 1体ずつの組 */
+const alone = (area: SpotArea, entries: readonly EnemyEntry[]) => entries.map((e) => ({ area, members: [e] }));
+
 /** レベル制。脱出に成功するたびに1つ上がり、失敗しても下がらない */
 export const LEVELS: {
   readonly max: number;
   readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
-  readonly wave: readonly EnemyEntry[];
-  readonly waveSplit: { readonly from: number; readonly shares: readonly number[] };
+  readonly wave: { readonly near: readonly EnemyEntry[]; readonly far: readonly EnemyEntry[]; readonly later: readonly (readonly EnemyEntry[])[] };
   readonly skills: Readonly<Record<EnemySkill, number>>;
   readonly scaleAt: readonly [easy: number, normal: number, hard: number];
   readonly scale: Readonly<Record<ThreatScale, readonly [easy: number, normal: number, hard: number]>>;
@@ -783,31 +787,35 @@ export const LEVELS: {
   readonly fromOldRuns: readonly { readonly runs: number; readonly level: number }[];
 } = {
   max: 30,
-  /** 敵の編成。中央ほど人数が多く、突進役も混ざる */
+  /**
+   * 敵の編成。固まりは3体まで。1体だけの組は、マップの候補地ではなく、area の中の空いた床に散らばらせる。
+   * 中央ほど敵が多く、突進役も混ざる
+   */
   squads: [
-    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['grunt', 1], ['rusher', 3]] },
-    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['rusher', 1], ['rusher', 8]] },
-    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['rusher', 5], ['grunt', 12]] },
-    { area: 'center', members: [['grunt', 20], ['grunt', 20], ['rusher', 22], ['grunt', 24]] },
-    { area: 'outer', members: [['grunt', 1], ['grunt', 1], ['grunt', 4], ['rusher', 14]] },
-    { area: 'outer', members: [['grunt', 1], ['grunt', 1], ['grunt', 9], ['rusher', 25]] },
-    { area: 'outer', members: [['grunt', 1], ['grunt', 1], ['rusher', 10], ['grunt', 28]] },
+    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['rusher', 3]] },
+    { area: 'center', members: [['grunt', 1], ['grunt', 1], ['rusher', 8]] },
+    ...alone('center', [['grunt', 1], ['grunt', 1], ['grunt', 1], ['rusher', 1], ['rusher', 5], ['grunt', 12], ['grunt', 20], ['grunt', 20], ['rusher', 22], ['grunt', 24]]),
+    { area: 'outer', members: [['grunt', 1], ['grunt', 1], ['grunt', 4]] },
+    { area: 'outer', members: [['grunt', 1], ['grunt', 1]] },
+    ...alone('outer', [['grunt', 1], ['grunt', 1], ['grunt', 9], ['rusher', 10], ['rusher', 14], ['rusher', 25], ['grunt', 28]]),
     { area: 'sniper', members: [['marksman', 1]] },
     { area: 'sniper', members: [['marksman', 6]] },
     { area: 'sniper', members: [['marksman', 11]] },
     { area: 'sniper', members: [['marksman', 17]] },
   ],
-  /** 脱出を始めた時に湧く増援 */
-  wave: [
-    ['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26],
-    // ここから下は、レベル26からの山場で足す分
-    ['grunt', 28], ['grunt', 26], ['rusher', 26], ['grunt', 30], ['rusher', 28], ['grunt', 26], ['rusher', 26], ['rusher', 30], ['grunt', 26], ['rusher', 26],
-  ],
   /**
-   * from のレベルから、増援を一度に出さず、この割合ずつの組に分ける。最初の組がいちばん多い。
-   * 組と組の間の時間は EXTRACT.waveEveryMs
+   * 増援。near と far は、ゾーンを踏んだ時に、近い所と遠い所へ同時に湧く。
+   * later はその後、1組ずつ EXTRACT.waveEveryMs おきに、自機の射程の中へ湧く
    */
-  waveSplit: { from: 26, shares: [0.6, 0.1, 0.1, 0.1, 0.1] },
+  wave: {
+    near: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13]],
+    far: [['rusher', 19], ['grunt', 26], ['grunt', 26], ['grunt', 26], ['grunt', 26], ['rusher', 26]],
+    later: [
+      [['grunt', 26], ['rusher', 26]],
+      [['grunt', 28], ['rusher', 28]],
+      [['grunt', 30], ['rusher', 30]],
+    ],
+  },
   /** 動きを覚えるレベル。以降のレベルでは必ず使う */
   skills: { lead: 5, flank: 9, hunt: 13, cover: 15, weave: 17, relocate: 19, dodge: 20, predict: 21, press: 23, pincer: 25, intercept: 26, spacing: 27, sharp: 28 },
   /**
@@ -870,6 +878,9 @@ export const SETUP = {
   /** 小隊どうし・狙撃役どうしの間隔(px) */
   squadGap: 380,
   sniperGap: 640,
+  /** 1体だけの敵が、ほかの敵から離れる間隔(px)。center の敵は、マップの中心からこの半径(px)の中に置く */
+  aloneGap: 300,
+  centerRadius: 720,
   /** 箱の数と、箱どうしの間隔(px) */
   crates: 10,
   milcrates: 2,
@@ -881,6 +892,8 @@ export const SETUP = {
 // 撃ち味の演出(§5)
 // ---------------------------------------------------------------------------
 export const FEEL = {
+  /** 撃った後、ミニマップの銃声の輪が元の薄さに戻るまで */
+  mapNoiseMs: 500,
   /** キル時に時間を止める長さ */
   hitStopKillMs: 40,
 
