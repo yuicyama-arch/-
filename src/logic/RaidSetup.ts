@@ -5,16 +5,46 @@ import type { Squad } from './Levels';
 /** 1ラン分の配置。壁の形は変えず、マップ上の候補地から毎回選ぶ */
 export interface RaidSetup {
   spawn: TilePos;
+  /** 脱出ゾーンの中心。扉の真ん中に合わせるので、タイルの半分の位置になることがある */
   extract: TilePos;
+  /** 脱出の扉にする、外周の壁 */
+  gate: TilePos[];
   squads: { at: TilePos; members: readonly EnemyKind[] }[];
   crates: TilePos[];
   milcrates: TilePos[];
 }
 
+type Exit = Pick<RaidSetup, 'extract' | 'gate'>;
+
+/** 扉を置ける場所のすべて。四方の外周の壁のうち、手前に脱出ゾーンが丸ごと収まる所 */
+export function exits(map: MapData): Exit[] {
+  const found: Exit[] = [];
+  const { width: w, height: h } = map;
+  // along は壁に沿う位置、depth は壁からの深さ(0 が壁)
+  const sides: { length: number; at: (along: number, depth: number) => TilePos }[] = [
+    { length: w, at: (along, depth) => ({ tx: along, ty: depth }) },
+    { length: w, at: (along, depth) => ({ tx: along, ty: h - 1 - depth }) },
+    { length: h, at: (along, depth) => ({ tx: depth, ty: along }) },
+    { length: h, at: (along, depth) => ({ tx: w - 1 - depth, ty: along }) },
+  ];
+  for (const { length, at } of sides) {
+    for (let i = 2; i + 3 < length; i++) {
+      const open = [-1, 0, 1, 2].every((a) => [1, 2, 3].every((d) => {
+        const { tx, ty } = at(i + a, d);
+        return map.tiles[ty][tx] === 'floor';
+      }));
+      if (open) found.push({ extract: at(i + 0.5, 2), gate: [at(i, 0), at(i + 1, 0)] });
+    }
+  }
+  return found;
+}
+
 /** チュートリアルの、毎回同じ配置 */
 export function tutorialSetup(map: MapData): RaidSetup {
-  const { spawn, extract, crate, enemy } = map.tutorial;
-  return { spawn, extract, squads: [{ at: enemy, members: TUTORIAL.enemies }], crates: [crate], milcrates: [] };
+  const { spawn, crate, enemy } = map.tutorial;
+  const far = (e: Exit) => Math.hypot(e.extract.tx - map.tutorial.extract.tx, e.extract.ty - map.tutorial.extract.ty);
+  const exit = exits(map).reduce((best, e) => (far(e) < far(best) ? e : best));
+  return { spawn, ...exit, squads: [{ at: enemy, members: TUTORIAL.enemies }], crates: [crate], milcrates: [] };
 }
 
 /** lastSpawn は前回の開始位置。続けて同じ場所から始まらないように外す */
@@ -35,9 +65,7 @@ export function rollSetup(map: MapData, plan: readonly Squad[], lastSpawn: TileP
   };
 
   const [spawn] = pick(map.spawns, 1, 0, (p) => !(lastSpawn && dist(p, lastSpawn) === 0));
-  // 脱出ゾーンは、丸ごと収まる開けた床ならどこにでも出る
-  const open = (p: TilePos) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => map.tiles[p.ty + dy]?.[p.tx + dx] === 'floor'));
-  const [extract] = pick(map.floors, 1, 0, (p) => dist(p, spawn) >= SETUP.spawnToExtract && open(p));
+  const [{ extract, gate }] = shuffle(exits(map).filter((e) => dist(e.extract, spawn) >= SETUP.spawnToExtract), rng);
 
   const farEnough = (min: number) => (p: TilePos) => dist(p, spawn) >= min && dist(p, extract) >= SETUP.enemyToExtract;
   const squads: RaidSetup['squads'] = [];
@@ -69,6 +97,7 @@ export function rollSetup(map: MapData, plan: readonly Squad[], lastSpawn: TileP
   return {
     spawn,
     extract,
+    gate,
     squads,
     crates: pick(map.crateSpots, SETUP.crates, SETUP.crateGap, offZone),
     milcrates: pick(map.milcrateSpots, SETUP.milcrates, SETUP.milcrateGap, offZone),

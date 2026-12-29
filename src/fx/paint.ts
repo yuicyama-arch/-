@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { TEX_SCALE } from '../ui/view';
 import { setGameSize } from '../world/bake';
-import { TEX } from '../world/Textures';
+import { GATE_ART, TEX } from '../world/Textures';
 
 type Ctx = CanvasRenderingContext2D;
 /** [中心からの割合(0〜1), 色] の並び */
@@ -84,6 +84,96 @@ export function paintFx(textures: Phaser.Textures.TextureManager): void {
     blob(c, 7.4, 7.2, 3.6, 3.4, [[0, 'rgba(210,204,190,.0)'], [0.75, 'rgba(210,204,190,.5)'], [1, 'rgba(210,204,190,0)']]);
     blob(c, 8, 8, 2.6, 2.6, [[0, 'rgba(4,4,6,1)'], [0.7, 'rgba(4,4,6,.95)'], [1, 'rgba(4,4,6,0)']]);
   });
+}
+
+/** 脱出の扉。壁の留め金と同じ鉄に、黄と黒の注意の縞を入れる。片側だけ描き、もう片側は裏返して使う */
+export function paintGate(textures: Phaser.Textures.TextureManager): void {
+  const { size, top, face, height, thickness } = GATE_ART;
+  const rnd = new Phaser.Math.RandomDataGenerator(['gate']);
+
+  const wide = (c: Ctx) => {
+    steel(c, 0, 0, size, face, ['#8b8d8c', '#5f6263'], rnd);
+    steel(c, 0, face, size, height - face, ['#4a4d50', '#25272b'], rnd);
+    hazard(c, 0, face + 6, size, 12);
+    // 補強の桟と鋲
+    for (const x of [4, 34]) {
+      steel(c, x, face, 7, height - face, ['#6d7072', '#36393d'], rnd);
+      for (const y of [face + 3, face + 23, height - 6]) rivet(c, x + 3.5, y);
+    }
+    for (const x of [8, 24, 40, 56]) rivet(c, x, face / 2);
+    // 手前の角の光と、足元の暗がり
+    c.fillStyle = 'rgba(214,214,206,.55)';
+    c.fillRect(0, face - 1, size, 1.2);
+    c.fillStyle = 'rgba(0,0,0,.45)';
+    c.fillRect(0, height - 4, size, 4);
+    seam(c, size - 2, 0, 2, height);
+  };
+  paint(textures, TEX.gateWide, size, height, wide);
+  paint(textures, TEX.gateLow, size, size - top, wide);
+
+  paint(textures, TEX.gateTall, size, size, (c) => {
+    const x = (size - thickness) / 2;
+    steel(c, x, 0, thickness, size, ['#8b8d8c', '#5a5d5f'], rnd);
+    hazard(c, x + 13, 0, thickness - 26, size);
+    for (const y of [10, 26, 42, 58]) for (const rx of [x + 6, x + thickness - 6]) rivet(c, rx, y);
+    c.fillStyle = 'rgba(224,224,216,.5)';
+    c.fillRect(x, 0, 1.2, size);
+    c.fillStyle = 'rgba(0,0,0,.5)';
+    c.fillRect(x + thickness - 1.5, 0, 1.5, size);
+    seam(c, x, size - 2, thickness, 2);
+  });
+}
+
+/** 上から下へ暗くなる鉄板。擦り傷と錆を散らす */
+function steel(c: Ctx, x: number, y: number, w: number, h: number, [light, dark]: readonly [string, string], rnd: Phaser.Math.RandomDataGenerator): void {
+  c.save();
+  c.beginPath();
+  c.rect(x, y, w, h);
+  c.clip();
+  const g = c.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, light);
+  g.addColorStop(1, dark);
+  c.fillStyle = g;
+  c.fillRect(x, y, w, h);
+  for (let i = 0; i < (w * h) / 60; i++) {
+    const r = rnd.realInRange(1, 5);
+    const color = rnd.frac() < 0.3 ? '110,66,34' : rnd.frac() < 0.5 ? '20,20,22' : '200,200,192';
+    blob(c, x + rnd.frac() * w, y + rnd.frac() * h, r, r * rnd.realInRange(0.3, 1), [[0, `rgba(${color},.22)`], [1, `rgba(${color},0)`]]);
+  }
+  c.restore();
+}
+
+/** 黄と黒の斜めの縞 */
+function hazard(c: Ctx, x: number, y: number, w: number, h: number): void {
+  c.save();
+  c.beginPath();
+  c.rect(x, y, w, h);
+  c.clip();
+  c.fillStyle = 'rgba(24,22,18,.9)';
+  c.fillRect(x, y, w, h);
+  c.fillStyle = 'rgba(206,154,44,.88)';
+  const step = 16;
+  for (let i = -Math.ceil(h / step) - 1; i * step < w + step; i++) {
+    const left = x + i * step;
+    c.beginPath();
+    c.moveTo(left, y + h);
+    c.lineTo(left + h, y);
+    c.lineTo(left + h + step / 2, y);
+    c.lineTo(left + step / 2, y + h);
+    c.fill();
+  }
+  c.restore();
+}
+
+function rivet(c: Ctx, x: number, y: number): void {
+  blob(c, x + 0.4, y + 0.5, 2, 2, [[0, 'rgba(0,0,0,.7)'], [1, 'rgba(0,0,0,0)']]);
+  blob(c, x, y, 1.5, 1.5, [[0, 'rgba(214,214,206,1)'], [0.7, 'rgba(140,142,142,1)'], [1, 'rgba(90,92,94,0)']]);
+}
+
+/** 2枚の扉の合わせ目 */
+function seam(c: Ctx, x: number, y: number, w: number, h: number): void {
+  c.fillStyle = 'rgba(6,6,8,.9)';
+  c.fillRect(x, y, w, h);
 }
 
 function paint(textures: Phaser.Textures.TextureManager, key: string, w: number, h: number, draw: (c: Ctx) => void): void {
