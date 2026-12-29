@@ -34,6 +34,7 @@ export const SFX = {
   alarm: 'sfx_alarm',
   siren: 'sfx_siren',
   gateOpen: 'sfx_gate_open',
+  gateClose: 'sfx_gate_close',
   extractTick: 'sfx_extract_tick',
   extracted: 'sfx_extracted',
   timeUp: 'sfx_time_up',
@@ -289,6 +290,19 @@ const VOICES: Record<Exclude<SfxName, RecordedOnly>, VoiceSpec> = {
       const rumble = filteredNoise(rate, (t) => 1500 + 600 * Math.sin(TAU * 19 * t));
       const parts = mix(1, click(0, 520), click(0.03, 900), click(0.42, 420), click(0.45, 700));
       return (t) => parts(t) * 0.8 + rumble(t) * 1.3 * Math.max(0, Math.min(1, (t - 0.04) * 25, (0.44 - t) * 25));
+    },
+  },
+  // 鉄の扉が滑って戻り、0.35秒(EXTRACT.gateSlideMs)で2枚がぶつかって錠がかかる
+  gateClose: {
+    seconds: 0.75,
+    make: (rate) => {
+      const rumble = filteredNoise(rate, (t) => 1300 + 1200 * Math.min(1, t / 0.35));
+      const slam = filteredNoise(rate, (t) => 700 + 3200 * Math.exp(-Math.max(0, t - 0.35) * 30));
+      const parts = mix(1, click(0.35, 380), click(0.36, 620), click(0.47, 900));
+      return (t) =>
+        parts(t) * 0.8 +
+        rumble(t) * 1.2 * Math.max(0, Math.min(1, t * 12, (0.35 - t) * 60)) +
+        slam(t) * (t < 0.35 ? 0 : 2 * Math.exp(-(t - 0.35) * 16));
     },
   },
   extractTick: { seconds: 0.2, make: () => mix(0.6, tone(0, 660, 18)) },

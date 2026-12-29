@@ -284,6 +284,11 @@ export class Hud {
     this.scene.tweens.add({ targets: this.banner, alpha: 0, delay: holdMs, duration: 300, onComplete: () => this.banner.setVisible(false) });
   }
 
+  hideBanner(): void {
+    this.scene.tweens.killTweensOf(this.banner);
+    this.banner.setVisible(false);
+  }
+
   /** 残り時間わずかの間、画面の縁を点滅させる */
   startWarning(): void {
     this.timerText.setColor('#ff6a55');
@@ -327,7 +332,9 @@ export class Hud {
     const k = MINIMAP_SIZE / map.widthPx;
     const { x, y } = this.minimap;
     this.drawNoise(k);
-    this.mapSelf.setPosition(x + this.player.x * k, y + this.player.y * k);
+    // 扉の外へ出ても、地図の縁に残す
+    const inside = (v: number) => Phaser.Math.Clamp(v * k, 0, MINIMAP_SIZE);
+    this.mapSelf.setPosition(x + inside(this.player.x), y + inside(this.player.y));
     this.mapZone.setPosition(x + zone.x * k, y + zone.y * k);
   }
 

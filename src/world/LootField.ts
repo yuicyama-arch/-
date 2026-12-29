@@ -93,7 +93,7 @@ export class LootField {
         p.popMs -= dtMs;
         const nx = image.x + p.vx * dt;
         const ny = image.y + p.vy * dt;
-        if (this.map.hasLineOfSight(image.x, image.y, nx, ny)) image.setPosition(nx, ny);
+        if (!this.map.isOutside(nx, ny) && this.map.hasLineOfSight(image.x, image.y, nx, ny)) image.setPosition(nx, ny);
         return true;
       }
       const dx = px - image.x;

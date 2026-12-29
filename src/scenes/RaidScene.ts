@@ -18,7 +18,7 @@ import {
 } from '../config/balance';
 import mapJson from '../data/map01.json';
 import { Enemy } from '../entities/Enemy';
-import { Player } from '../entities/Player';
+import { Player, type MoveAim } from '../entities/Player';
 import { Shadows } from '../entities/Shadows';
 import { CombatFx } from '../fx/CombatFx';
 import { TouchControls, type ControlState } from '../input/TouchControls';
@@ -41,6 +41,7 @@ import { Gate } from '../world/Gate';
 import { LootField, type Crate } from '../world/LootField';
 import { MapData, type RawMap } from '../world/MapData';
 import { buildTerrain } from '../world/Terrain';
+import { VOID_COLOR } from '../world/Textures';
 import type { RaidStartData } from './LoadoutScene';
 import type { ResultData } from './ResultScene';
 
@@ -143,7 +144,7 @@ export class RaidScene extends Phaser.Scene {
     this.tapFire = new TapFire();
     this.holdTarget = null;
     this.hits.clear();
-    this.cameras.main.setBackgroundColor('#0b0d10');
+    this.cameras.main.setBackgroundColor(VOID_COLOR);
     this.worldLayer = this.add.layer();
     this.uiLayer = this.add.layer();
 
@@ -218,12 +219,18 @@ export class RaidScene extends Phaser.Scene {
 
   /** delta は物理の1歩の秒数 */
   private keepOutOfWalls(delta: number): void {
-    for (const { body } of this.targets) {
+    for (const target of this.targets) {
+      const { body } = target;
       if (!body.enable) continue;
-      const p = { x: body.center.x, y: body.center.y };
-      if (!this.map.pushOutOfWalls(p)) continue;
-      body.position.x += p.x - body.center.x;
-      body.position.y += p.y - body.center.y;
+      const { x, y } = body.center;
+      const p = { x, y };
+      if (!this.map.pushOutOfWalls(p, target === this.player)) continue;
+      const dist = Math.hypot(p.x - x, p.y - y);
+      // 閉まる扉の所にいる敵は、一瞬で飛ばさず、中へ押し戻す
+      const most = this.raid.leaving && this.map.isGateAt(x, y) ? EXTRACT.gateShoveSpeed / this.physics.world.fps : dist;
+      const k = dist > most ? most / dist : 1;
+      body.position.x += (p.x - x) * k;
+      body.position.y += (p.y - y) * k;
       body.updateCenter();
     }
     const { moved } = this;
@@ -231,10 +238,18 @@ export class RaidScene extends Phaser.Scene {
     Object.assign(moved, { x, y, vx: (x - moved.x) / delta, vy: (y - moved.y) / delta });
   }
 
+  /** マップの外をどこまで映すか。扉が開いたら、扉のある側だけ広げる */
+  private setCameraBounds(gateOpen: boolean): void {
+    const { overscrollX: ox, overscrollY: oy, gateOverscroll } = CAMERA;
+    const { x, y } = this.map.gateOut;
+    const more = (on: boolean) => (gateOpen && on ? gateOverscroll : 0);
+    const [left, right, top, bottom] = [ox + more(x < 0), ox + more(x > 0), oy + more(y < 0), oy + more(y > 0)];
+    this.cameras.main.setBounds(-left, -top, this.map.widthPx + left + right, this.map.heightPx + top + bottom);
+  }
+
   private setupCameras(): void {
     const cam = this.cameras.main;
-    const { overscrollX: ox, overscrollY: oy } = CAMERA;
-    cam.setBounds(-ox, -oy, this.map.widthPx + ox * 2, this.map.heightPx + oy * 2);
+    this.setCameraBounds(false);
     // 画素に丸めると、見た目の 1px 単位でしか動かず、細かい画面ではがたついて見える
     cam.startFollow(this.player, false, CAMERA.lerp, CAMERA.lerp);
     useZoom(this, cam);
@@ -290,6 +305,7 @@ export class RaidScene extends Phaser.Scene {
     // 右スティックと競合しないよう、ボタン上の pointerdown は伝播を止める
     btn.on(Phaser.Input.Events.POINTER_DOWN, (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
       ev.stopPropagation();
+      if (this.raid.settled) return;
       if (confirming) {
         this.endRaid('exit', 0);
         return;
@@ -341,12 +357,12 @@ export class RaidScene extends Phaser.Scene {
     this.controls.update();
     this.hud.update();
     const c = this.controls.state;
-    if (c.aimTap && this.player.alive && !this.raid.outcome) {
+    if (c.aimTap && this.player.alive && !this.raid.settled) {
       this.tapFire.start(this.nearestTarget());
       this.player.weapon.releaseTrigger();
       this.rollTapError();
     }
-    if (c.aimRelease && this.player.alive && !this.raid.outcome) {
+    if (c.aimRelease && this.player.alive && !this.raid.settled) {
       // 狙っていた向きへ1発。連射間隔を待っている間に向きが変わらないよう、ここで決める
       this.player.facing = Math.atan2(c.aimY, c.aimX);
       this.tapFire.start(null);
@@ -363,7 +379,9 @@ export class RaidScene extends Phaser.Scene {
 
     const dt = Math.min(delta, MAX_STEP_MS);
     // 決着がついた後は操作を受け付けず、演出だけ続ける
-    if (this.player.alive && !this.raid.outcome) {
+    if (this.raid.leaving) {
+      this.stepLeave(dt);
+    } else if (this.player.alive && !this.raid.outcome) {
       const autoAim = this.stepAim(time, dt, c);
       this.player.applyControls(c, autoAim);
       this.player.setInBush(this.map.isBushAt(this.player.x, this.player.y));
@@ -377,6 +395,18 @@ export class RaidScene extends Phaser.Scene {
     this.stepEnemies(dt);
     this.bullets.step(dt, this.targets);
     this.resolveHits();
+  }
+
+  /** 扉を抜けた後。まっすぐ外の闇へ歩かせ、画面は扉を映したままにする */
+  private stepLeave(dt: number): void {
+    const { player, raid } = this;
+    const { x, y } = this.map.gateOut;
+    if (!raid.outcome) this.stepRaid(dt);
+    const walk: MoveAim = { moveX: x, moveY: y, moveMag: raid.outcome ? 0 : 1, aiming: false, aimX: 0, aimY: 0 };
+    player.applyControls(walk, null);
+    player.tick(dt);
+    const { center } = this.gate;
+    this.cameras.main.setFollowOffset(player.x - center.x, player.y - center.y);
   }
 
   /** 照準の向きを決める。タップ射撃中なら狙う方向を返す */
@@ -431,7 +461,7 @@ export class RaidScene extends Phaser.Scene {
 
   private stepRaid(dt: number): void {
     const onZone = Math.hypot(this.player.x - this.zone.x, this.player.y - this.zone.y) <= EXTRACT.radius;
-    const e = this.raid.step(dt, onZone, this.map.isGateAt(this.player.x, this.player.y));
+    const e = this.raid.step(dt, onZone, this.map.isOutside(this.player.x, this.player.y));
 
     if (e.warningStarted) {
       this.hud.startWarning();
@@ -452,9 +482,23 @@ export class RaidScene extends Phaser.Scene {
     if (e.gateOpened) {
       this.map.openGate();
       this.gate.open();
+      this.setCameraBounds(true);
+      this.player.body.setCollideWorldBounds(false);
       this.hud.showBanner('扉が開いた! 抜けろ', '#7dffa8');
-      if (this.tutorial) this.hud.setGuide('扉を抜けると、脱出成功');
+      if (this.tutorial) this.hud.setGuide('扉から外へ出ると、脱出成功');
       playSfx(this, 'gateOpen', { detune: 0 });
+    }
+
+    if (this.raid.leaving) {
+      this.tapFire.end();
+      this.holdTarget = null;
+      this.aimLineHideAt = 0;
+      this.hud.hideBanner();
+    }
+    if (e.gateClosing) {
+      this.map.closeGate();
+      this.gate.close();
+      playSfx(this, 'gateClose', { detune: 0 });
     }
 
     if (!e.ended) return;
@@ -535,7 +579,7 @@ export class RaidScene extends Phaser.Scene {
 
   private stepTutorial(dt: number, c: ControlState): void {
     const { tutorial, facts, player } = this;
-    if (!tutorial || this.raid.outcome) return;
+    if (!tutorial || this.raid.settled) return;
     const { weapon } = player;
     facts.movedPx += (PLAYER.speed * c.moveMag * dt) / 1000;
     facts.kills = this.raid.kills;
@@ -663,7 +707,7 @@ export class RaidScene extends Phaser.Scene {
     view.y = this.player.y;
     view.vx = this.moved.vx;
     view.vy = this.moved.vy;
-    const active = this.player.alive && this.raid.outcome === null;
+    const active = this.player.alive && !this.raid.settled;
     view.inBush = active && this.player.concealed;
     view.hidden = !active || this.player.concealed;
     // 敵が見て避けるのは、画面に出ている照準線
@@ -785,7 +829,7 @@ export class RaidScene extends Phaser.Scene {
 
   private hurtPlayer(damage: number, x: number, y: number, dx: number, dy: number): void {
     // 脱出が決まった後の攻撃や、同じフレームの追い打ちでは倒れない
-    if (this.raid.outcome || !this.player.alive) return;
+    if (this.raid.settled || !this.player.alive) return;
     this.player.takeDamage(this.tutorial ? damage * TUTORIAL.damageTaken : damage);
     this.fx.playerHit(x, y, dx, dy);
     this.hud.flashHurt();
@@ -914,8 +958,9 @@ export class RaidScene extends Phaser.Scene {
       if (c.progress > 0) drawArc(g, c.x, c.y, 32, c.progress, 0xf2d15a, 5);
     }
     const { weapon, alive, x, y } = this.player;
-    const goal = alive && !this.raid.outcome ? this.guideTarget() : null;
+    const goal = alive && !this.raid.settled ? this.guideTarget() : null;
     if (goal && Math.hypot(goal.x - x, goal.y - y) > TUTORIAL.arrowHideWithin) this.drawArrow(g, Math.atan2(goal.y - y, goal.x - x));
+    if (this.raid.leaving) return;
     if (alive && weapon.charging) {
       g.lineStyle(4, 0x000000, 0.45).strokeCircle(x, y, 24);
       drawArc(g, x, y, 24, weapon.chargeProgress, weapon.chargeProgress < 1 ? 0x7ab8ff : 0xffd84a, 4);

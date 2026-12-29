@@ -56,6 +56,8 @@ export class MapData {
   readonly bushes: TilePos[] = [];
   /** 脱出の扉。閉じている間は壁と同じで、openGate で通れるようになる */
   gate: readonly TilePos[] = [];
+  /** 扉から外への向き(長さ1) */
+  gateOut: { x: number; y: number } = { x: 0, y: 0 };
   /** 弾も人も通れない所 [ty][tx] */
   private readonly solid: boolean[][];
   /** 壁でも茂みでもない床 */
@@ -106,11 +108,27 @@ export class MapData {
   /** 外周の壁の一部を、閉じた扉に置き換える */
   setGate(gate: readonly TilePos[]): void {
     this.gate = gate;
+    const [a, b] = gate;
+    this.gateOut = a.ty === b.ty ? { x: 0, y: a.ty === 0 ? -1 : 1 } : { x: a.tx === 0 ? -1 : 1, y: 0 };
     for (const { tx, ty } of gate) this.tiles[ty][tx] = 'floor';
   }
 
   openGate(): void {
     for (const { tx, ty } of this.gate) this.solid[ty][tx] = false;
+  }
+
+  closeGate(): void {
+    for (const { tx, ty } of this.gate) this.solid[ty][tx] = true;
+  }
+
+  /** マップの外。扉を抜けないと行けない */
+  isOutside(x: number, y: number): boolean {
+    return x < 0 || y < 0 || x >= this.widthPx || y >= this.heightPx;
+  }
+
+  /** 弾と視線を止める所。isWall と違い、マップの外は開けている */
+  private blocksSight(tx: number, ty: number): boolean {
+    return this.solid[ty]?.[tx] ?? false;
   }
 
   isGateAt(x: number, y: number): boolean {
@@ -156,8 +174,9 @@ export class MapData {
   /**
    * 体(WALL_BODY の縦長の形)が壁と重ならない位置まで押し出す(p を書き換える)。重なっていたら true。
    * 角で2枚の壁に触れることがあるので、深く重なった壁から順に直す
+   * mayLeave は、開いた扉からマップの外へ出てよいか(自機だけ)
    */
-  pushOutOfWalls(p: { x: number; y: number }): boolean {
+  pushOutOfWalls(p: { x: number; y: number }, mayLeave = false): boolean {
     const ts = this.tileSize;
     const { half: radius, up, down } = WALL_BODY;
     // 上下の端が丸い形。角に当たっても引っかからず、丸みに沿って滑る
@@ -170,7 +189,7 @@ export class MapData {
       let ny = 0;
       for (let ty = Math.floor((p.y - up) / ts); ty <= Math.floor((p.y + down) / ts); ty++) {
         for (let tx = Math.floor((p.x - radius) / ts); tx <= Math.floor((p.x + radius) / ts); tx++) {
-          if (!this.isWall(tx, ty)) continue;
+          if (!(mayLeave ? this.blocksSight(tx, ty) : this.isWall(tx, ty))) continue;
           const dx = p.x - Math.max(tx * ts, Math.min(p.x, (tx + 1) * ts));
           const dy = Math.max(0, p.y - above - (ty + 1) * ts) + Math.min(0, p.y + below - ty * ts);
           const dist = Math.hypot(dx, dy);
@@ -238,7 +257,7 @@ export class MapData {
     const ts = this.tileSize;
     let tx = Math.floor(x / ts);
     let ty = Math.floor(y / ts);
-    if (this.isWall(tx, ty)) return { x, y, hit: true };
+    if (this.blocksSight(tx, ty)) return { x, y, hit: true };
 
     const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
     const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
@@ -259,7 +278,7 @@ export class MapData {
         ty += stepY;
       }
       if (t >= maxDist) break;
-      if (this.isWall(tx, ty)) {
+      if (this.blocksSight(tx, ty)) {
         return { x: x + dx * t, y: y + dy * t, hit: true };
       }
     }
