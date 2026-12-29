@@ -13,8 +13,8 @@ export interface RaidEvents {
   warningStarted: boolean;
   /** 警告音を鳴らすタイミング */
   warningBeep: boolean;
-  /** 初めて脱出ゾーンに入った(増援を呼ぶ) */
-  waveCalled: boolean;
+  /** 増援を呼ぶ。値は何組目か(0 は、初めて脱出ゾーンに入った時)。呼ばない時は null */
+  waveCalled: number | null;
   /** 脱出まで残り3・2・1秒になった。0 は脱出成功なので含めない */
   extractTick: boolean;
   /** このフレームでランが終わった */
@@ -33,11 +33,13 @@ export class RaidState {
   extracting = false;
 
   private extractMs = 0;
-  private waveDone = false;
+  /** 初めて脱出ゾーンに入ってからの時間と、呼んだ増援の組の数 */
+  private waveMs = 0;
+  private wavesCalled = 0;
   private readonly events: RaidEvents = {
     warningStarted: false,
     warningBeep: false,
-    waveCalled: false,
+    waveCalled: null,
     extractTick: false,
     ended: false,
   };
@@ -57,11 +59,13 @@ export class RaidState {
 
   step(dtMs: number, inZone: boolean): RaidEvents {
     const e = this.events;
-    e.warningStarted = e.warningBeep = e.waveCalled = e.extractTick = e.ended = false;
+    e.warningStarted = e.warningBeep = e.extractTick = e.ended = false;
+    e.waveCalled = null;
     if (this.outcome) return e;
 
     this.stepTimer(dtMs, e);
     this.stepExtract(dtMs, inZone, e);
+    this.stepWaves(dtMs, inZone, e);
 
     // 同時に満たしたら脱出を優先する
     if (this.extractMs >= EXTRACT.holdMs) this.end('extracted');
@@ -89,15 +93,19 @@ export class RaidState {
     }
   }
 
+  /** 一度始まったら、ゾーンを出ても続ける。出入りで増援を止められないようにするため */
+  private stepWaves(dtMs: number, inZone: boolean, e: RaidEvents): void {
+    if (this.wavesCalled === 0 && !inZone) return;
+    if (this.wavesCalled > 0) this.waveMs += dtMs;
+    if (this.waveMs < this.wavesCalled * EXTRACT.waveEveryMs || this.extractMs >= EXTRACT.holdMs) return;
+    e.waveCalled = this.wavesCalled++;
+  }
+
   private stepExtract(dtMs: number, inZone: boolean, e: RaidEvents): void {
     this.extracting = inZone;
     if (!inZone) {
       this.extractMs = Math.max(0, this.extractMs - dtMs * EXTRACT.decay);
       return;
-    }
-    if (!this.waveDone) {
-      this.waveDone = true;
-      e.waveCalled = true;
     }
     const before = Math.ceil(this.extractMs / 1000);
     this.extractMs += dtMs;

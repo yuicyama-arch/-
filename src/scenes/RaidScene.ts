@@ -118,6 +118,7 @@ export class RaidScene extends Phaser.Scene {
   /** 出撃したレベルと、その内容(敵の編成・激しさ・物資の量) */
   private stage = 1;
   private plan!: LevelPlan;
+  private waveSquad = new SquadLink();
   /** チュートリアル中だけある */
   private tutorial: Tutorial | null = null;
   private readonly facts: TutorialFacts = { movedPx: 0, cratesOpened: 0, kills: 0, reloaded: false };
@@ -150,7 +151,7 @@ export class RaidScene extends Phaser.Scene {
     Object.assign(this.facts, { movedPx: 0, cratesOpened: 0, kills: 0, reloaded: false } satisfies TutorialFacts);
     this.stage = data.tutorial ? 1 : save.stage;
     this.plan = levelPlan(this.stage);
-    if (data.tutorial) this.plan.wave = [...TUTORIAL.wave];
+    if (data.tutorial) this.plan.waves = [[...TUTORIAL.wave]];
     const setup = data.tutorial
       ? tutorialSetup(this.map)
       : rollSetup(this.map, this.plan.squads, this.registry.get(LAST_SPAWN) ?? null, Math.random);
@@ -441,7 +442,7 @@ export class RaidScene extends Phaser.Scene {
     } else if (e.warningBeep && !this.raid.extracting) {
       playSfx(this, 'warning', { detune: 0 });
     }
-    if (e.waveCalled) this.callWave();
+    if (e.waveCalled !== null) this.callWave(e.waveCalled);
     // 3・2・1 を同じ調子で鳴らし、0 で脱出成功の曲につなげる。ほかの合図は重ねない
     if (e.extractTick) playSfx(this, 'extractTick', { detune: 0 });
 
@@ -457,11 +458,14 @@ export class RaidScene extends Phaser.Scene {
     }
   }
 
-  /** 脱出を始めた自機を囲むように、増援を1回だけ呼ぶ */
-  private callWave(): void {
-    this.hud.showBanner('増援が来る! 持ちこたえろ', '#ffd84a');
-    const squad = new SquadLink();
-    this.waveSpots().forEach((p) => {
+  /** 脱出を始めた自機を囲むように、増援の1組を呼ぶ。どの組も同じ小隊として動く */
+  private callWave(order: number): void {
+    const kinds = this.plan.waves[order];
+    if (!kinds) return;
+    this.hud.showBanner(order === 0 ? '増援が来る! 持ちこたえろ' : 'さらに増援!', '#ffd84a');
+    if (order === 0) this.waveSquad = new SquadLink();
+    const squad = this.waveSquad;
+    this.waveSpots(kinds).forEach((p) => {
       const g = new Enemy(this, this.worldLayer, p.kind, p.x, p.y, squad, this.map, this.nav, this.plan.threat);
       this.enemies.push(g);
       this.targets.push(g);
@@ -473,7 +477,7 @@ export class RaidScene extends Phaser.Scene {
   }
 
   /** 増援の種類ごとに決めた距離だけ自機から離れ、歩いて来られる床を選ぶ。撃ち合いになるよう見通せる場所を優先する */
-  private waveSpots(): { kind: EnemyKind; x: number; y: number }[] {
+  private waveSpots(kinds: readonly EnemyKind[]): { kind: EnemyKind; x: number; y: number }[] {
     const { x: px, y: py } = this.player;
     const spots: { x: number; y: number; dist: number; seen: boolean }[] = [];
     const farthest = Math.max(...Object.values(EXTRACT.waveDist).map(([, max]) => max));
@@ -489,13 +493,13 @@ export class RaidScene extends Phaser.Scene {
     spots.sort((a, b) => Number(b.seen) - Number(a.seen));
 
     const picked: { kind: EnemyKind; x: number; y: number }[] = [];
-    for (const kind of this.plan.wave) {
+    for (const kind of kinds) {
       const [min, max] = EXTRACT.waveDist[kind];
       const spot = spots.find(
         (s) =>
           s.dist >= min &&
           s.dist <= max &&
-          picked.every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing) &&
+          [...picked, ...this.enemies].every((o) => Math.hypot(o.x - s.x, o.y - s.y) >= EXTRACT.waveSpacing) &&
           // 経路探索は重いので、ほかの条件に合う候補だけ調べる
           this.nav.findPath(s, this.player).length > 0,
       );
