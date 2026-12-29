@@ -11,6 +11,9 @@ export const WORLD = {
   tileSize: 64,
 } as const;
 
+/** 床の明るさのむら。cell は明暗が入れ替わる間隔(マス)、darkest はいちばん暗い所の明るさ */
+export const FLOOR_TONE = { cell: 5, darkest: 0.78 } as const;
+
 /** 茂みの株の並べ方(見た目だけ。隠れられる範囲はタイルのまま) */
 export const PLANTS = {
   /** 株の大きさ(1 で約64px)。はみ出しすぎると、隠れられる範囲と見た目がずれる */
@@ -448,6 +451,12 @@ export const RIG = {
   legsPivot: 20,
   /** 影の絵の中心が、足元からどれだけ右・手前にあるか */
   shadow: { x: 24, y: 20 },
+  /** 高さ 1px あたり、影が右・手前へどれだけ伸びるか。tools/genchars.py の SUN と合わせる */
+  sun: { x: 0.63, y: 0.53 },
+  /** 影の濃さ(tools/genmaptiles.py の壁の影とそろえる)、細かさ(1px あたりの画素)、画面の外へ余分に描く幅(px) */
+  shadowAlpha: 0.62,
+  shadowDetail: 1,
+  shadowMargin: 48,
   /** 影の重なり順。床と草の上、壁の下(src/world/Terrain.ts の DEPTH) */
   shadowDepth: 0.3,
   /** キャラの重なり順。画面の下にいるほど手前に見せる */

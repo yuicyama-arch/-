@@ -6,6 +6,7 @@ import type { HitShape } from '../logic/HitShapes';
 import { Weapon } from '../logic/Weapon';
 import type { MapData } from '../world/MapData';
 import { TEX } from '../world/Textures';
+import type { Shadows } from './Shadows';
 import { Rig, turnToward } from './Rig';
 
 /**
@@ -34,7 +35,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   private revealMs = 0;
   private fadeTween?: Phaser.Tweens.Tween;
 
-  constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, x: number, y: number, weapon: WeaponDef) {
+  constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, shadows: Shadows, x: number, y: number, weapon: WeaponDef) {
     super(scene, x, y, TEX.shadow);
     this.weapon = new Weapon(weapon);
     layer.add(this);
@@ -43,7 +44,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
     const r = PLAYER.radius;
     this.body.setCircle(r, this.width / 2 - r, this.height / 2 - r);
     this.body.setCollideWorldBounds(true);
-    this.rig = new Rig(layer, this, 'player', weapon.id);
+    this.rig = new Rig(layer, this, shadows, 'player', weapon.id);
   }
 
   get hitShapes(): readonly HitShape[] {

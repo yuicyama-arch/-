@@ -7,6 +7,7 @@ import type { Threat } from '../logic/Levels';
 import type { NavGrid } from '../logic/NavGrid';
 import type { MapData } from '../world/MapData';
 import { TEX } from '../world/Textures';
+import type { Shadows } from './Shadows';
 import { Rig, turnToward } from './Rig';
 
 /**
@@ -32,6 +33,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
   constructor(
     scene: Phaser.Scene,
     layer: Phaser.GameObjects.Layer,
+    shadows: Shadows,
     readonly kind: EnemyKind,
     x: number,
     y: number,
@@ -48,7 +50,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     scene.physics.add.existing(this);
     const r = this.def.radius;
     this.body.setCircle(r, this.width / 2 - r, this.height / 2 - r);
-    this.rig = new Rig(layer, this, kind);
+    this.rig = new Rig(layer, this, shadows, kind);
     this.brain = createBrain(kind, { x, y }, map, nav, Math.random, threat, squad);
     this.shownFacing = this.brain.facing;
   }
