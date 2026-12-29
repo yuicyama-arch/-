@@ -20,6 +20,8 @@ export const PLANTS = {
   tiltDeg: 24,
   /** 株と株の間に置く、奥の株の濃さ。薄いほど、下草の暗さになじむ */
   backAlpha: 0.6,
+  /** 株の影を、右下へずらす幅(px) */
+  shade: [20, 14],
   /** 株の間にシダを足す割合 */
   fern: 0.4,
 } as const;
@@ -51,7 +53,7 @@ export const PLAYER = {
   hp: 100,
   /** 移動速度(px/s) */
   speed: 200,
-  /** ほかのキャラと押し合う時の半径(px)。弾は RIGS の hit、壁は WALL_BODY で判定する */
+  /** ほかのキャラと押し合う時の半径(px)。弾は HIT、壁は WALL_BODY で判定する */
   radius: 14,
   /** 最後に被弾してからこの時間で自動回復開始。撃っても中断しない */
   regenDelayMs: 4000,
@@ -265,7 +267,7 @@ export interface WeaponDef {
   power: { still: readonly [number, number]; moving: readonly [number, number] };
   /** オートエイムのぶれ(度、±)。角度なので、遠い敵ほど外れやすくなる */
   tapError: number;
-  /** 肩から銃口までの距離(px)。見た目の銃の長さと弾道の描き始め */
+  /** 武器選択の画面に出す、図形の銃の長さ(px)。ラン中の銃口の位置は sheet.json にある */
   barrel: number;
   /** 発砲時の銃の跳ね(px) */
   kick: number;
@@ -434,48 +436,26 @@ export const BULLET = {
 export type EnemyKind = 'grunt' | 'rusher' | 'marksman';
 
 /**
- * キャラの絵の組み立て(px)。絵は右向き。shoulder(肩)・hip(腰)・scarf(首)は当たり判定の中心から見た位置、
- * neck は頭が回る軸、muzzle は肩から見た銃口、boreTilt は腕の絵の中で銃身が下を向いている角度(度)、thigh と shin は太ももとすねの長さ、armSway は走る時に腕を振る角度(度)。
- * 自機の銃口の x は、武器の barrel を使う。
- * tip は、狙いの線から外れた所にある武器の先(体の中心から見た位置)。
- * hit は弾の当たり判定。head は首から、torso は体の中心から、arm は肩から見た位置で、[始点 x, y, 終点 x, y, 太さ(半径)]
+ * キャラの絵の置き方。絵と関節の位置は tools/genchars.py が作り、src/assets/chars/sheet.json に入る。
+ * 体の中の位置は (前, 右, 上) の px で、足元の中央が原点。
  */
-export const RIGS = {
-  player: {
-    shoulder: { x: -6, y: -3 }, muzzle: { x: 56, y: -1 }, boreTilt: 0, neck: { x: 3, y: -12.3 }, hip: { x: -4.7, y: 12.3 }, thigh: 12.8, shin: 12.5, armSway: 0, scarf: { x: -5.3, y: -12.7 },
-    hit: {
-      head: [{ x: 3.5, y: -2, r: 8 }],
-      torso: [[-4, -4, 1, -2, 8], [-4, 8, -3, 10, 7]],
-      arm: [[0, 0, 4, 9, 4], [4, 9, 17, 4, 4], [17, 4, 22, 4, 3], [31, 3, 37, 2, 3]],
-    },
-  },
-  grunt: {
-    shoulder: { x: 0.5, y: 0 }, muzzle: { x: 40, y: -3.4 }, boreTilt: 7, neck: { x: 2.7, y: -11.8 }, hip: { x: -3, y: 15 }, thigh: 13.5, shin: 13.1, armSway: 0,
-    hit: {
-      head: [{ x: 1.5, y: -1, r: 7.5 }],
-      torso: [[-5, -3, 2, 1, 8], [-5, 11, -4, 14, 7.5]],
-      arm: [[4, -1, 13, 6, 4.5], [13, 6, 21, 0, 3.5], [21, 0, 26, -3, 2.5]],
-    },
-  },
-  rusher: {
-    shoulder: { x: -1.2, y: -1.7 }, muzzle: { x: 40, y: 0 }, boreTilt: 0, tip: { x: 49, y: -33 }, neck: { x: 2.7, y: -13.7 }, hip: { x: -3, y: 13.3 }, thigh: 13.5, shin: 12.5, armSway: 9,
-    hit: {
-      head: [{ x: 2, y: -0.5, r: 7.5 }],
-      torso: [[-6, -4, 2, 0, 8.5], [-6, 10, -5, 13, 8]],
-      arm: [[5, -1, 14, 6, 4.5], [14, 6, 25, 4, 3.5], [10, -4, 25, -1, 3], [25, 0, 29, -1, 3]],
-    },
-  },
-  marksman: {
-    shoulder: { x: -1.2, y: 0.9 }, muzzle: { x: 63, y: -4.9 }, boreTilt: 0, neck: { x: 2, y: -12 }, hip: { x: -3, y: 15.7 }, thigh: 13.5, shin: 13.1, armSway: 0,
-    hit: {
-      head: [{ x: 1.5, y: 0, r: 7.5 }],
-      torso: [[-5, -2, 1, 2, 8], [-5, 12, -4, 15, 7.5]],
-      arm: [[5, -1, 14, 6, 4.5], [14, 6, 23, 0, 3.5], [23, 0, 28, -3, 2.5]],
-    },
-  },
+export const RIG = {
+  /** 当たり判定の中心から、足元の中央までの下への長さ(px) */
+  feet: 27,
+  /** 絵の中心にあたる高さ。tools/genchars.py の snap に渡す center と合わせる */
+  bodyPivot: 52,
+  scarfPivot: 58,
+  legsPivot: 20,
+  /** 影の絵の中心が、足元からどれだけ右・手前にあるか */
+  shadow: { x: 24, y: 20 },
+  /** 影の重なり順。床と草の上、壁の下(src/world/Terrain.ts の DEPTH) */
+  shadowDepth: 0.3,
+  /** キャラの重なり順。画面の下にいるほど手前に見せる */
+  depth: 8,
+  depthPerPx: 1e-4,
 } as const;
 
-/** 弾の当たり判定。形は RIGS の hit と脚の骨組みで決まり、動く絵にそのまま重なる */
+/** 弾の当たり判定。腕と脚の関節は sheet.json から取り、動く絵にそのまま重なる */
 export const HIT = {
   /** 頭に当たった時のダメージの倍率(ヘッドショット)。自分で狙って撃った弾だけ。オートエイムと敵の弾は胴と同じ */
   headDamage: 1.5,
@@ -483,6 +463,10 @@ export const HIT = {
   limbDamage: 0.8,
   /** 敵の弾が自機に当たった時の倍率。判定が全身に広がって当たりやすくなった分の埋め合わせ */
   bulletToPlayer: 0.8,
+  /** 頭と胴。位置は RIG と同じ (前, 右, 上) */
+  head: { at: [1, 0, 68], radius: 7.8 },
+  torso: { from: [-0.5, 0, 35], to: [0, 0, 51], radius: 10.5 },
+  armRadius: 3.8,
   /** 太もも・すね・足の太さ(半径px)と、足首から足の両端(かかと・つま先)までの長さ */
   thighRadius: 4.5,
   shinRadius: 4,
@@ -498,67 +482,31 @@ export const HIT = {
  */
 export const WALL_BODY = { half: 16, up: 16, down: 39 } as const;
 
-export type RigKind = keyof typeof RIGS;
+export type RigKind = 'player' | EnemyKind;
 
 /** 走る・歩く動き */
 export const GAIT = {
-  /** これより遅ければ止まっているとみなす速さと、全力で走る形になる速さ(px/s) */
+  /** これより遅ければ止まっているとみなす速さと、これより速ければ走りの絵にする速さ(px/s) */
   minSpeed: 8,
-  runSpeed: 200,
-  /** 左右の足が1歩ずつ出る間に進む距離(px)。歩きと走り */
-  walkCycle: 44,
-  runCycle: 86,
-  /** 走りの足の振り幅(px)と、歩きでの割合、上下に進む時の割合 */
-  reach: 14,
-  walkStride: 0.5,
-  runStride: 1,
-  verticalStride: 0.65,
-  /** 1周期のうち、足が地面についている割合 */
-  stance: 0.42,
-  /** 足を持ち上げる高さ(px)、蹴る時にかかとが上がる角度と着地前につま先が上がる角度(度) */
-  lift: 8,
-  heelUp: 50,
-  toeUp: 18,
-  /** 足首からつま先までの長さ(px) */
-  toeLength: 9,
-  /** 腰から足首までの高さ(px)。小さいほど膝が曲がる */
-  hipHeight: 20.5,
-  /** 止まっている時の、前後の足の位置(px) */
-  restFront: 8,
-  restBack: -8,
-  /** 体の上下(px)と、進む方向へ傾く角度(度) */
-  bob: 1.3,
-  lean: 9,
+  runFrom: 125,
+  /** 左右の足が1歩ずつ出る間に進む距離(px)。歩きと走り。絵の歩幅と合わせて、足が滑らないようにする */
+  walkCycle: 44.5,
+  runCycle: 81,
+  /** 体の向きと進む向きがこの角度(度)より離れたら、後ずさりにする。戻る時は小さい方の角度を使い、境目で迷わせない */
+  backwardOn: 105,
+  backwardOff: 80,
+  /** 脚の向きが変わるなめらかさ(小さいほど素早い) */
+  legTurnMs: 55,
   /** 止まっている時の息の大きさ(px)と周期 */
-  breath: 0.5,
+  breath: 0.8,
   breathMs: 2400,
-  /** 走り始めと止まる時のなめらかさ(小さいほど素早い) */
-  easeMs: 70,
-  /** 真上を狙う時に背中を反らす角度と、真下を狙う時に前へかがむ角度(度)。腰を軸に、頭と肩も一緒に動く */
-  bendUp: 20,
-  bendDown: 28,
-  /** その時に、腰を前へ出す・後ろへ引く長さと、膝を曲げて腰を落とす長さ(px) */
-  hipForward: 4,
-  hipBack: 3.5,
-  crouch: 2.5,
-  /** 上を狙う時に、銃が顔に重ならないよう腕を前へ出す長さ(px) */
-  armForward: 5,
-  /** 上半身が、腕の動きについてくるなめらかさ(小さいほど素早い) */
-  bendMs: 70,
-  /** 狙う高さに合わせて頭を傾ける割合と、胴に対する上・下への限界(度) */
-  headFollow: 0.85,
-  headUp: 48,
-  headDown: 38,
-  /** 反動で肩が下がる長さの上限(px)。大きいと、腕が胴から外れて見える */
+  /** 反動で体が下がる長さの上限(px) */
   shoulderGive: 2,
   /** 狙っていない時に、銃の向きが変わるなめらかさ(小さいほど素早い) */
   turnMs: 45,
-  /** スカーフの向きが変わる幅(度。大きいと首から離れて見える)となびく遅れ、はためく周期と角度(度) */
-  scarfSwing: 24,
-  scarfEaseMs: 140,
-  flutterMs: 420,
-  flutterIdle: 2,
-  flutterRun: 7,
+  /** スカーフの絵を替える間隔。止まっている時と走っている時 */
+  flutterIdleMs: 190,
+  flutterRunMs: 85,
 } as const;
 
 export interface EnemyDef {
@@ -957,7 +905,7 @@ export const FEEL = {
 
   /** 自機の銃の跳ねが戻る速さ(1秒で e^-x) */
   gunKickDecay: 22,
-  /** 銃口が壁に入る時に、肩を軸に銃をそらす角度の上限(度)と、そらす動きの速さ(1秒で e^-x) */
+  /** 銃口が壁に入る時に、上半身をそらす角度の上限(度)と、そらす動きの速さ(1秒で e^-x) */
   gunTurnMax: 100,
   /** 反対側へそらす方がこの角度(度)より楽な時だけ、反対側へそらす */
   gunTurnBias: 30,
@@ -968,8 +916,17 @@ export const FEEL = {
   /** 狙撃の予告線と銃のずれがこの角度(ラジアン)より小さければ、すぐに合わせる */
   laserSnap: 0.1,
 
-  muzzleFlashMs: 45,
+  muzzleFlashMs: 55,
+  /** 発砲炎が床を照らす光の大きさ(px)と濃さ、銃口と着弾の煙の濃さと長さ */
+  muzzleGlow: 210,
+  muzzleGlowAlpha: 0.55,
+  muzzleSmoke: 0.16,
+  hitSmoke: 0.4,
+  smokeMs: 480,
+  /** 着弾の光の大きさ(px) */
+  hitGlow: 70,
   hitFlashMs: 55,
+  hitFlashAlpha: 0.6,
   hitMarkerMs: 170,
   killMarkerMs: 420,
   damageTextMs: 520,
@@ -982,10 +939,9 @@ export const FEEL = {
 
   /** 頭の上に出す表示(体力・発見の印)の高さ(px) */
   overhead: 36,
-  /** ラッシャーの棍棒: 振りかぶる角度と振り下ろす角度(度)、元に戻る速さ(1秒で e^-x) */
-  clubRaise: 55,
-  clubStrike: 95,
+  /** ラッシャーの棍棒: 振り下ろした勢い(1 から 0 へ減る)が減る速さ(1秒で e^-x)と、振り下ろす途中・振り切り・戻る途中の絵を出す範囲 */
   clubDecay: 7,
+  club: { swingStart: 0.85, swingEnd: 0.25, swingRest: 0.1 },
 
   /** 近接の予告で膨らむ量(1 で2倍)と、振った跡の表示時間 */
   windupSwell: 0.35,
@@ -1002,8 +958,8 @@ export const FEEL = {
   bulletHoleMax: 48,
 
   /** 粒子の数 */
-  wallSparks: 5,
-  bloodSparks: 5,
+  wallSparks: 9,
+  bloodSparks: 7,
   killSparks: 26,
 
   /** 被弾時の赤い縁 */

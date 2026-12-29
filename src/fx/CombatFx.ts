@@ -11,10 +11,12 @@ const TINT = {
   kill: 0xff4b3a,
   killFlash: 0xfff0c8,
   killRing: 0xffb04a,
-  wall: 0xd9c9a0,
-  blood: 0xe2574a,
-  playerTracer: 0xffe9a8,
-  enemyTracer: 0xff6a55,
+  wall: [0xfff0c0, 0xffc060, 0xff8a2a],
+  blood: [0xffd0a0, 0xff7a4a, 0xe2473a],
+  playerTracer: 0xffd890,
+  playerTracerGlow: 0xff9a30,
+  enemyTracer: 0xff5a40,
+  enemyTracerGlow: 0xff2a10,
 } as const;
 
 /** 当たった部位を見分けられるよう、頭は大きく黄色、手足は小さく灰色で出す */
@@ -44,9 +46,11 @@ class ImageRing {
   private readonly items: Phaser.GameObjects.Image[] = [];
   private next = 0;
 
-  constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, texture: string, size: number, depth: number) {
+  constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, texture: string, size: number, depth: number, bright = false) {
     for (let i = 0; i < size; i++) {
       const img = scene.add.image(0, 0, texture).setDepth(depth).setVisible(false);
+      // 光は、下の絵を明るくする重ね方にする
+      if (bright) img.setBlendMode(Phaser.BlendModes.ADD);
       layer.add(img);
       this.items.push(img);
     }
@@ -67,6 +71,8 @@ export class CombatFx {
   private readonly tracers: Phaser.GameObjects.Graphics;
   private readonly holes: ImageRing;
   private readonly muzzles: ImageRing;
+  private readonly glows: ImageRing;
+  private readonly smokes: ImageRing;
   private readonly hitMarkers: ImageRing;
   private readonly killMarkers: ImageRing;
   private readonly killFlashes: ImageRing;
@@ -85,11 +91,13 @@ export class CombatFx {
     layer: Phaser.GameObjects.Layer,
   ) {
     this.holes = new ImageRing(scene, layer, TEX.hole, FEEL.bulletHoleMax, 2);
-    this.muzzles = new ImageRing(scene, layer, TEX.muzzle, 8, 12);
+    this.muzzles = new ImageRing(scene, layer, TEX.muzzle, 8, 12, true);
+    this.glows = new ImageRing(scene, layer, TEX.glow, 10, 1.5, true);
+    this.smokes = new ImageRing(scene, layer, TEX.smoke, 14, 11.5);
     this.slashes = new ImageRing(scene, layer, TEX.slash, 4, 12);
     this.hitMarkers = new ImageRing(scene, layer, TEX.hitMarker, 8, 20);
     this.killMarkers = new ImageRing(scene, layer, TEX.killMarker, 4, 21);
-    this.killFlashes = new ImageRing(scene, layer, TEX.killFlash, 4, 13);
+    this.killFlashes = new ImageRing(scene, layer, TEX.killFlash, 4, 13, true);
     this.killRings = new ImageRing(scene, layer, TEX.killRing, 4, 13);
     this.tracers = scene.add.graphics().setDepth(11);
     layer.add(this.tracers);
@@ -114,22 +122,25 @@ export class CombatFx {
       this.texts.push(t);
     }
 
-    const burst = (tint: number, speed: number, lifespan: number) => {
+    const burst = (tint: readonly number[], speed: number, lifespan: number) => {
       const e = scene.add
         .particles(0, 0, TEX.spark, {
           emitting: false,
           lifespan: { min: lifespan * 0.5, max: lifespan },
           speed: { min: speed * 0.3, max: speed },
-          scale: { start: 0.9, end: 0 },
-          rotate: { min: 0, max: 360 },
-          tint,
-          maxAliveParticles: 60,
+          scale: { start: 1, end: 0.2 },
+          alpha: { start: 1, end: 0, ease: 'Cubic.easeIn' },
+          // 飛ぶ向きに沿った筋にする
+          rotate: { onEmit: (p) => (p ? Phaser.Math.RadToDeg(Math.atan2(p.velocityY, p.velocityX)) : 0) },
+          tint: [...tint],
+          blendMode: Phaser.BlendModes.ADD,
+          maxAliveParticles: 90,
         })
         .setDepth(12);
       layer.add(e);
       return e;
     };
-    this.sparks = burst(TINT.wall, 260, 260);
+    this.sparks = burst(TINT.wall, 420, 280);
     this.blood = burst(TINT.blood, 330, 380);
 
     this.casings = scene.add
@@ -149,7 +160,7 @@ export class CombatFx {
   shot(x: number, y: number, angle: number, look: ShotLook): void {
     const mx = x + Math.cos(angle) * look.barrel;
     const my = y + Math.sin(angle) * look.barrel;
-    const flash = this.muzzles.take(this.scene, mx, my).setOrigin(0, 0.5).setRotation(angle);
+    const flash = this.muzzles.take(this.scene, mx, my).setOrigin(0.04, 0.5).setRotation(angle).setFlipY(Math.random() < 0.5);
     // 毎回少し形を変えて、連射が同じ絵の繰り返しに見えないようにする
     flash.setScale(look.flash * Phaser.Math.FloatBetween(0.8, 1.2), look.flash * Phaser.Math.FloatBetween(0.7, 1.15));
     this.scene.tweens.add({
@@ -159,6 +170,9 @@ export class CombatFx {
       ease: 'Quad.easeIn',
       onComplete: () => flash.setVisible(false),
     });
+
+    this.light(mx, my, FEEL.muzzleGlow * look.flash, FEEL.muzzleGlowAlpha, FEEL.muzzleFlashMs * 1.6);
+    this.smoke(mx + Math.cos(angle) * 10, my + Math.sin(angle) * 10, Math.cos(angle) * 16, Math.sin(angle) * 16, FEEL.muzzleSmoke, 0.45);
 
     if (look.casing) {
       // 銃の右側へ排出
@@ -178,7 +192,9 @@ export class CombatFx {
       onComplete: () => hole.setVisible(false),
     });
     // 撃った側へ跳ね返る
-    this.spray(this.sparks, x, y, Math.atan2(-dy, -dx), 55, FEEL.wallSparks);
+    this.spray(this.sparks, x, y, Math.atan2(-dy, -dx), 70, FEEL.wallSparks);
+    this.light(x, y, FEEL.hitGlow, 0.9, 90);
+    this.smoke(x, y, -dx * 14, -dy * 14 - 8, FEEL.hitSmoke, 0.6);
   }
 
   enemyHit(target: object, volley: number, x: number, y: number, dx: number, dy: number, damage: number, zone: HitZone): void {
@@ -253,12 +269,28 @@ export class CombatFx {
       const x0 = b.x - b.dx * tail;
       const y0 = b.y - b.dy * tail;
       if (mine) {
-        g.lineStyle(3, TINT.playerTracer, 0.95).lineBetween(x0, y0, b.x, b.y);
+        streak(g, x0, y0, b, 4, TINT.playerTracerGlow, 0.45);
+        streak(g, x0, y0, b, 1.7, TINT.playerTracer, 1);
       } else {
-        g.lineStyle(5, TINT.enemyTracer, 1).lineBetween(x0, y0, b.x, b.y);
-        g.fillStyle(0xffffff).fillCircle(b.x, b.y, 3);
+        streak(g, x0, y0, b, 5.5, TINT.enemyTracerGlow, 0.5);
+        streak(g, x0, y0, b, 3, TINT.enemyTracer, 1);
+        g.fillStyle(0xffffff).fillCircle(b.x, b.y, 2.6);
       }
     }
+  }
+
+  /** その場を一瞬照らす光 */
+  private light(x: number, y: number, size: number, alpha: number, ms: number): void {
+    const glow = this.glows.take(this.scene, x, y);
+    glow.setAlpha(alpha).setScale(size / glow.width);
+    this.scene.tweens.add({ targets: glow, alpha: 0, duration: ms, ease: 'Quad.easeIn', onComplete: () => glow.setVisible(false) });
+  }
+
+  /** dx, dy だけ流れながら広がって消える煙 */
+  private smoke(x: number, y: number, dx: number, dy: number, alpha: number, scale: number): void {
+    const puff = this.smokes.take(this.scene, x, y);
+    puff.setAlpha(alpha).setScale(scale * 0.4).setRotation(Math.random() * Math.PI * 2);
+    this.scene.tweens.add({ targets: puff, x: x + dx, y: y + dy, scale, alpha: 0, duration: FEEL.smokeMs, ease: 'Quad.easeOut', onComplete: () => puff.setVisible(false) });
   }
 
   private spray(e: Phaser.GameObjects.Particles.ParticleEmitter, x: number, y: number, angle: number, halfDeg: number, count: number): void {
@@ -325,4 +357,11 @@ export class CombatFx {
       onComplete: () => t.setVisible(false),
     });
   }
+}
+
+/** (x0, y0) から弾の先へ向かって太くなる筋 */
+function streak(g: Phaser.GameObjects.Graphics, x0: number, y0: number, b: Bullet, width: number, color: number, alpha: number): void {
+  const nx = (-b.dy * width) / 2;
+  const ny = (b.dx * width) / 2;
+  g.fillStyle(color, alpha).fillTriangle(x0, y0, b.x + nx, b.y + ny, b.x - nx, b.y - ny);
 }

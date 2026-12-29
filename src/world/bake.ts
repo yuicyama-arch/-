@@ -17,13 +17,20 @@ const MAP_IMAGES = Object.entries(
   import.meta.glob<string>('../assets/map/*.webp', { eager: true, query: '?url', import: 'default' }),
 ).map(([path, url]) => ({ key: `map_${path.replace(/^.*\/|\.webp$/g, '')}`, url }));
 
+/** src/assets/chars の画像。キー名は「chars_ファイル名」。tools/packchars.py が作る。細かさを変えずにそのまま使う */
+const CHAR_IMAGES = Object.entries(
+  import.meta.glob<string>('../assets/chars/*.webp', { eager: true, query: '?url', import: 'default' }),
+).map(([path, url]) => ({ key: `chars_${path.replace(/^.*\/|\.webp$/g, '')}`, url }));
+
 /** マップの画像の細かさ。画像の 3 画素が、ゲーム内の 1px になる */
 const MAP_PX = 3;
 
 const rawKey = (key: string) => `raw_${key}`;
 
 export function loadSkins(scene: Phaser.Scene): void {
-  for (const { key, url } of [...SKINS, ...MAP_IMAGES]) scene.load.image(rawKey(key), url, { responseType: 'blob', timeout: SOUND.loadTimeoutMs });
+  const wait = { responseType: 'blob', timeout: SOUND.loadTimeoutMs } as const;
+  for (const { key, url } of [...SKINS, ...MAP_IMAGES]) scene.load.image(rawKey(key), url, wait);
+  for (const { key, url } of CHAR_IMAGES) scene.load.image(key, url, wait);
 }
 
 /**
@@ -57,7 +64,7 @@ function bakeSkin(textures: Phaser.Textures.TextureManager, key: string, scale: 
 }
 
 /** 画素は細かいまま、ゲーム内では w×h の画像として扱わせる */
-function setGameSize(texture: Phaser.Textures.Texture, w: number, h: number): void {
+export function setGameSize(texture: Phaser.Textures.Texture, w: number, h: number): void {
   const frame = texture.get();
   const { u0, v0, u1, v1 } = frame;
   frame.setSize(w, h);
