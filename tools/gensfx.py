@@ -223,16 +223,16 @@ def stack(name, seconds, over, *parts):
 
 
 def voices():
-    """敵が倒れる時の声。人が演じた短いゴブリンの声を、ほぼそのまま使う"""
-    # ラッシャーは少し低く、マークスマンは少し高くする
+    """敵が倒れる時の声。人が演じた短い声を、ほぼそのまま使う"""
+    # ラッシャーは鬼なので、低くうなりながら沈んでいく巨人の声。ほかはゴブリンの声で、マークスマンは少し高くする
     picks = {
-        'gruntDie': (['goblin-5', 'goblin-11', 'goblin-8'], 1.0),
-        'rusherDie': (['goblin-9', 'goblin-12'], 0.92),
-        'marksmanDie': (['goblin-2', 'goblin-13'], 1.12),
+        'gruntDie': (['goblins/goblin-5', 'goblins/goblin-11', 'goblins/goblin-8'], 1.0),
+        'rusherDie': (['rpgpack/giant2', 'rpgpack/giant5', 'rpgpack/giant1'], 0.9),
+        'marksmanDie': (['goblins/goblin-2', 'goblins/goblin-13'], 1.12),
     }
     for name, (files, rate) in picks.items():
         for i, file in enumerate(files):
-            data = load(f'goblins/{file}.wav')
+            data = load(f'{file}.wav')
             loud = np.where(np.abs(data) > np.abs(data).max() * 0.04)[0]
             seg = repitch(data[max(0, loud[0] - 200) : loud[-1] + 2000], rate)
             save(f'{name}_{i}', band(seg, low=150), fade=0.05)
@@ -261,6 +261,15 @@ def handling():
         stack(f'dryFire_{i}', 0.12, 6,
             (rifle, hammer, 0.07, rate, 0.0, 1.0, None, None),
             (rifle, 0.881, 0.05, 0.9, 0.035, 0.35, None, None))
+    # 箱: 留め金が外れる「ガチャ」と、重いふたが開く「ゴトッ」
+    for i, (lid, gain) in enumerate((('wood_misc_04', 1.0), ('wood_slam_02', 0.65))):
+        stack(f'crateOpen_{i}', 0.55, 4,
+            ('woodmetal/metal_hit_01.ogg', 0.02, 0.09, 0.9, 0.0, 0.8, None, 7000),
+            ('woodmetal/metal_open_01.ogg', 0.05, 0.08, 0.9, 0.07, 0.55, None, 7000),
+            (f'woodmetal/{lid}.ogg', 0.0, 0.32, 0.8, 0.18, gain, None, None))
+    # 物資: 金属の部品をつかみ取る「チャッ」。続けて鳴るので短くし、3通りを鳴らし分ける
+    for i, (part, at) in enumerate((('keys_02', 0.0), ('keys_03', 0.05), ('misc_14', 0.0))):
+        stack(f'pickup_{i}', 0.2, 6, (f'woodmetal/{part}.ogg', at, 0.2, 1.0, 0.0, 1.0, 300, 7000))
     clip('shell', [('ShotgunSounds/First Shell.mp3', 0.44, 0.2, 0.95), ('ShotgunSounds/Subsequent Shells.mp3', 1.1, 0.17, 0.95)])
     clip('charge', [('mech/reload.wav', 1.03, 0.26, 0.8)])
     clip('extractTick', [('metal/bing1.wav', 0.03, 0.4, 1.0)], fade=0.2)
