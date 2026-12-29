@@ -578,7 +578,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     hp: 60,
     radius: 16,
     patrolSpeed: 75,
-    combatSpeed: 250,
+    combatSpeed: 225,
     searchSpeed: 170,
     turnRate: 720,
     sightRange: 430,
