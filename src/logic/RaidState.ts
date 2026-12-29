@@ -21,6 +21,8 @@ export interface RaidEvents {
   gateTick: boolean;
   /** 扉が開いた */
   gateOpened: boolean;
+  /** 外へ出たので、扉が閉まり始めた */
+  gateClosing: boolean;
   /** このフレームでランが終わった */
   ended: boolean;
 }
@@ -36,6 +38,8 @@ export class RaidState {
 
   /** 初めて脱出ゾーンを踏んでからの時間。踏むまでは null */
   private alarmMs: number | null = null;
+  /** 外へ出てからの時間。出るまでは null */
+  private leaveMs: number | null = null;
   private wavesCalled = 0;
   private readonly events: RaidEvents = {
     warningStarted: false,
@@ -44,6 +48,7 @@ export class RaidState {
     waveCalled: null,
     gateTick: false,
     gateOpened: false,
+    gateClosing: false,
     ended: false,
   };
 
@@ -74,18 +79,32 @@ export class RaidState {
     return Math.max(0, EXTRACT.gateMs - (this.alarmMs ?? 0));
   }
 
-  /** onZone は脱出ゾーンの中、inGate は扉のある所にいるか */
-  step(dtMs: number, onZone: boolean, inGate: boolean): RaidEvents {
+  /** 外へ出た後。脱出は決まっていて、扉が閉まり切ると脱出成功になる */
+  get leaving(): boolean {
+    return this.leaveMs !== null;
+  }
+
+  /** 結果が決まっていて、もう操作も攻撃も受け付けない */
+  get settled(): boolean {
+    return this.leaving || this.outcome !== null;
+  }
+
+  /** onZone は脱出ゾーンの中、outside は扉を抜けてマップの外にいるか */
+  step(dtMs: number, onZone: boolean, outside: boolean): RaidEvents {
     const e = this.events;
-    e.warningStarted = e.warningBeep = e.alarmStarted = e.gateTick = e.gateOpened = e.ended = false;
+    e.warningStarted = e.warningBeep = e.alarmStarted = e.gateTick = e.gateOpened = e.gateClosing = e.ended = false;
     e.waveCalled = null;
     if (this.outcome) return e;
+    if (this.leaveMs !== null) {
+      this.stepLeave(this.leaveMs, dtMs, e);
+      return e;
+    }
 
     this.stepTimer(dtMs, e);
     this.stepGate(dtMs, onZone, e);
 
     // 同時に満たしたら脱出を優先する
-    if (this.gateOpen && inGate) this.end('extracted');
+    if (this.gateOpen && outside) this.leaveMs = 0;
     else if (this.remainingMs === 0) this.end('timeout');
     e.ended = this.outcome !== null;
     return e;
@@ -109,7 +128,16 @@ export class RaidState {
     }
   }
 
-  /** 一度踏んだら、ゾーンを出ても進む。扉は開いたら閉じない */
+  /** 外へ出たら時計は止まる。扉が閉まり切るのを待って、脱出成功にする */
+  private stepLeave(before: number, dtMs: number, e: RaidEvents): void {
+    const { leaveClearMs, gateSlideMs, closedHoldMs } = EXTRACT;
+    const now = before + dtMs;
+    this.leaveMs = now;
+    e.gateClosing = before < leaveClearMs && now >= leaveClearMs;
+    e.ended = now >= leaveClearMs + gateSlideMs + closedHoldMs && this.end('extracted');
+  }
+
+  /** 一度踏んだら、ゾーンを出ても進む。扉は、外へ出るまで開いたまま */
   private stepGate(dtMs: number, onZone: boolean, e: RaidEvents): void {
     if (this.alarmMs === null) {
       if (!onZone) return;

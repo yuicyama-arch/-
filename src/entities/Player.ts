@@ -9,6 +9,9 @@ import { TEX } from '../world/Textures';
 import type { Shadows } from './Shadows';
 import { Rig, turnToward } from './Rig';
 
+/** 動きと向きに使う入力 */
+export type MoveAim = Pick<ControlState, 'moveX' | 'moveY' | 'moveMag' | 'aiming' | 'aimX' | 'aimY'>;
+
 /**
  * プレイヤー。移動・向き・体力・茂みステルスを扱う。
  * 物理は Arcade の円ボディ。壁に対する体の形は MapData.pushOutOfWalls、弾に対する形は Rig が持つ。
@@ -65,7 +68,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   }
 
   /** 入力を速度と向きに反映する。autoAim はタップ射撃で狙っている方向 */
-  applyControls(c: ControlState, autoAim: number | null): void {
+  applyControls(c: MoveAim, autoAim: number | null): void {
     const speed = PLAYER.speed * this.weapon.def.moveSpeedMul * c.moveMag;
     this.body.setVelocity(c.moveX * speed, c.moveY * speed);
 

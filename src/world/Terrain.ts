@@ -4,10 +4,10 @@ import { FLOOR_TONE, PLANTS } from '../config/balance';
 import { TEX_SCALE } from '../ui/view';
 import { bakeStamps, hasRaw, layTiles, type Stamp } from './bake';
 import type { MapData, TilePos } from './MapData';
-import { TEX, TILE_INDEX } from './Textures';
+import { TEX, TILE_INDEX, YARD } from './Textures';
 
 /** 重なりの順。床、草、壁の影、(キャラの影は RIG.shadowDepth)、壁。壁を上にして、影が高い壁の上に乗って見えないようにする */
-const DEPTH = { plant: 0.1, shadow: 0.2, wall: 0.4 } as const;
+const DEPTH = { plant: 0.1, shadow: 0.2, wall: 0.4, yardFade: 0.45 } as const;
 
 /** 茂みの葉先と影がタイルからはみ出してよい幅(px) */
 const PLANT_MARGIN = 44;
@@ -19,6 +19,7 @@ const SHADOW_TILES: Record<string, number> = sheet.shadow;
 /** 床・壁・茂みを並べる。画像が読めていなければ、図形のタイルで表示する */
 export function buildTerrain(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, map: MapData): void {
   const size = map.tileSize;
+  buildYard(scene, layer, map);
   if (!scene.textures.exists(TEX.mapTiles)) {
     layer.add(layTiles(scene, TEX.tiles, plainTiles(map), size));
     return;
@@ -32,12 +33,47 @@ export function buildTerrain(scene: Phaser.Scene, layer: Phaser.GameObjects.Laye
   if (hasRaw(scene.textures, TEX.mapPlants)) plantBushes(scene, layer, map);
 }
 
+/** 扉の外の地面。離れるほど暗くして、何もない所へつなげる */
+function buildYard(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, map: MapData): void {
+  const size = map.tileSize;
+  const { side, deep } = YARD;
+  const { x: ox, y: oy } = map.gateOut;
+  const [a, b] = map.gate;
+  // 外へ1〜deep マス、扉の左右(上下)へ side マスずつ
+  const x0 = ox === 0 ? a.tx - side : ox > 0 ? a.tx + 1 : a.tx - deep;
+  const y0 = oy === 0 ? a.ty - side : oy > 0 ? a.ty + 1 : a.ty - deep;
+  const [w, h] = ox === 0 ? [side * 2 + 2, deep] : [deep, side * 2 + 2];
+  const lay = (tex: string, at: (tx: number, ty: number) => number) => {
+    const rows = Array.from({ length: h }, (_, j) => Array.from({ length: w }, (_, i) => at(x0 + i, y0 + j)));
+    const tiles = layTiles(scene, tex, rows, size).setPosition(x0 * size, y0 * size);
+    layer.add(tiles);
+    return tiles;
+  };
+  if (scene.textures.exists(TEX.mapTiles)) {
+    lay(TEX.mapTiles, (tx, ty) => pick(sheet.floor, noise(tx, ty, 0))).forEachTile((tile) => (tile.tint = floorTint(x0 + tile.x, y0 + tile.y)));
+    lay(TEX.mapTiles, (tx, ty) => shadowTile(map, tx, ty)).setDepth(DEPTH.shadow);
+    lay(TEX.mapTiles, (tx, ty) => skirtTile(map, tx, ty)).setDepth(DEPTH.wall);
+  } else {
+    lay(TEX.tiles, plainFloor);
+  }
+  // 地面の端の線が残らないよう、扉のある側のほかは少し大きめに重ねる
+  const edge = 2;
+  const gx = (((a.tx + b.tx + 1) / 2) + ox / 2) * size;
+  const gy = (((a.ty + b.ty + 1) / 2) + oy / 2) * size;
+  const fade = ox === 0
+    ? scene.add.image(gx, gy, TEX.yardFadeWide).setOrigin(0.5, oy > 0 ? 0 : 1).setFlipY(oy < 0)
+    : scene.add.image(gx, gy, TEX.yardFadeTall).setOrigin(ox > 0 ? 0 : 1, 0.5).setFlipX(ox < 0);
+  layer.add(fade.setDisplaySize(w * size + edge, h * size + edge).setDepth(DEPTH.yardFade));
+}
+
+const plainFloor = (tx: number, ty: number): number => ((tx + ty) % 2 === 0 ? TILE_INDEX.floorA : TILE_INDEX.floorB);
+
 function plainTiles(map: MapData): number[][] {
   return map.tiles.map((row, ty) =>
     row.map((kind, tx) => {
       if (kind === 'wall') return TILE_INDEX.wall;
       if (kind === 'bush') return TILE_INDEX.bush;
-      return (tx + ty) % 2 === 0 ? TILE_INDEX.floorA : TILE_INDEX.floorB;
+      return plainFloor(tx, ty);
     }),
   );
 }
@@ -97,20 +133,22 @@ function floorTint(tx: number, ty: number): number {
 /** 模様が2通りの壁は1マスおきに替え、同じ模様が並ばないようにする */
 const wallTile = (tiles: number[], tx: number, ty: number): number => (tiles.length === 2 ? tiles[(tx + ty) % 2] : pick(tiles, noise(tx, ty, 0)));
 
-/** 壁と、壁の手前の面のうち1つ南の床にはみ出す分 */
+const wallIndex = (map: MapData, tx: number, ty: number): number => (wallAt(map, tx, ty) ? wallTile(WALL_TILES[wallMask(map, tx, ty)], tx, ty) : -1);
+
+/** 1つ北の壁の手前の面のうち、このマスにはみ出す分 */
+const skirtTile = (map: MapData, tx: number, ty: number): number => SKIRT_TILES[wallIndex(map, tx, ty - 1)] ?? -1;
+
 function wallTiles(map: MapData): number[][] {
-  const wall = (tx: number, ty: number) => (wallAt(map, tx, ty) ? wallTile(WALL_TILES[wallMask(map, tx, ty)], tx, ty) : -1);
-  return map.tiles.map((row, ty) => row.map((kind, tx) => (kind === 'wall' ? wall(tx, ty) : (SKIRT_TILES[wall(tx, ty - 1)] ?? -1))));
+  return map.tiles.map((row, ty) => row.map((kind, tx) => (kind === 'wall' ? wallIndex(map, tx, ty) : skirtTile(map, tx, ty))));
+}
+
+function shadowTile(map: MapData, tx: number, ty: number): number {
+  const bits = (wallAt(map, tx - 1, ty) ? 1 : 0) + (wallAt(map, tx, ty - 1) ? 2 : 0) + (wallAt(map, tx - 1, ty - 1) ? 4 : 0);
+  return SHADOW_TILES[bits] ?? -1;
 }
 
 function shadowTiles(map: MapData): number[][] {
-  return map.tiles.map((row, ty) =>
-    row.map((kind, tx) => {
-      if (kind === 'wall') return -1;
-      const bits = (wallAt(map, tx - 1, ty) ? 1 : 0) + (wallAt(map, tx, ty - 1) ? 2 : 0) + (wallAt(map, tx - 1, ty - 1) ? 4 : 0);
-      return SHADOW_TILES[bits] ?? -1;
-    }),
-  );
+  return map.tiles.map((row, ty) => row.map((kind, tx) => (kind === 'wall' ? -1 : shadowTile(map, tx, ty))));
 }
 
 /** つながっている茂みを、かたまりに分ける */

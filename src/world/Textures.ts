@@ -26,8 +26,9 @@ export const TEX = {
   killRing: 'fx_kill_ring',
   vignette: 'fx_vignette',
   gateWide: 'gate_wide',
-  gateLow: 'gate_low',
   gateTall: 'gate_tall',
+  yardFadeWide: 'yard_fade_wide',
+  yardFadeTall: 'yard_fade_tall',
   crate: 'crate',
   milcrate: 'milcrate',
   scrap: 'loot_scrap',
@@ -42,6 +43,12 @@ export const TEX = {
  * top は壁のマスの上端から扉の上端まで、face は上面の奥行き、height は手前の面を含めた高さ
  */
 export const GATE_ART = { size: 64, top: 12, face: 24, height: 70, thickness: 38 } as const;
+
+/** マップの外の、何もない所の色 */
+export const VOID_COLOR = '#0b0d10';
+
+/** 扉の外に見せる地面の広さ(マス)。side は扉の左右それぞれ、deep は外への奥行き */
+export const YARD = { side: 3, deep: 4 } as const;
 
 /** キルの光と輪の画像の一辺(px)。拡大率の計算に使う */
 export const KILL_FX_TEX_SIZE = 128;

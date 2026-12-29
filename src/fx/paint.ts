@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { TEX_SCALE } from '../ui/view';
 import { setGameSize } from '../world/bake';
-import { GATE_ART, TEX } from '../world/Textures';
+import { GATE_ART, TEX, VOID_COLOR, YARD } from '../world/Textures';
 
 type Ctx = CanvasRenderingContext2D;
 /** [中心からの割合(0〜1), 色] の並び */
@@ -88,7 +88,7 @@ export function paintFx(textures: Phaser.Textures.TextureManager): void {
 
 /** 脱出の扉。壁の留め金と同じ鉄に、黄と黒の注意の縞を入れる。片側だけ描き、もう片側は裏返して使う */
 export function paintGate(textures: Phaser.Textures.TextureManager): void {
-  const { size, top, face, height, thickness } = GATE_ART;
+  const { size, face, height, thickness } = GATE_ART;
   const rnd = new Phaser.Math.RandomDataGenerator(['gate']);
 
   const wide = (c: Ctx) => {
@@ -109,7 +109,6 @@ export function paintGate(textures: Phaser.Textures.TextureManager): void {
     seam(c, size - 2, 0, 2, height);
   };
   paint(textures, TEX.gateWide, size, height, wide);
-  paint(textures, TEX.gateLow, size, size - top, wide);
 
   paint(textures, TEX.gateTall, size, size, (c) => {
     const x = (size - thickness) / 2;
@@ -122,6 +121,18 @@ export function paintGate(textures: Phaser.Textures.TextureManager): void {
     c.fillRect(x + thickness - 1.5, 0, 1.5, size);
     seam(c, x, size - 2, thickness, 2);
   });
+
+  // 外の地面を、扉から離れるほど闇に沈める。扉は、Wide では上の端、Tall では左の端にある
+  const across = (YARD.side * 2 + 2) * size;
+  const deep = YARD.deep * size;
+  const fade = (w: number, h: number, x: number, y: number) => (c: Ctx) => {
+    c.fillStyle = VOID_COLOR;
+    c.fillRect(0, 0, w, h);
+    c.globalCompositeOperation = 'destination-out';
+    blob(c, x, y, w - x, h - y, [[0, 'rgba(0,0,0,1)'], [0.3, 'rgba(0,0,0,.95)'], [0.65, 'rgba(0,0,0,.5)'], [1, 'rgba(0,0,0,0)']]);
+  };
+  paint(textures, TEX.yardFadeWide, across, deep, fade(across, deep, across / 2, 0));
+  paint(textures, TEX.yardFadeTall, deep, across, fade(deep, across, 0, across / 2));
 }
 
 /** 上から下へ暗くなる鉄板。擦り傷と錆を散らす */

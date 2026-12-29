@@ -15,6 +15,7 @@ export class Gate {
   private readonly glow: Phaser.GameObjects.Image;
   private readonly horizontal: boolean;
   private readonly tileSize: number;
+  private readonly closedAt: { x: number; y: number }[];
   private opened = false;
 
   constructor(
@@ -28,23 +29,34 @@ export class Gate {
     this.tileSize = map.tileSize;
     this.center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
     this.horizontal = a.ty === b.ty;
-    // 下の端の壁は、手前の面のうちマップの外にはみ出す分を描いていないので、扉も合わせる
-    const wide = a.ty === map.height - 1 ? TEX.gateLow : TEX.gateWide;
     this.halves = [from, to].map((p, i) => {
       const img = this.horizontal
-        ? scene.add.image(p.x, p.y - half + GATE_ART.top, wide).setOrigin(0.5, 0).setFlipX(i === 1)
+        ? scene.add.image(p.x, p.y - half + GATE_ART.top, TEX.gateWide).setOrigin(0.5, 0).setFlipX(i === 1)
         : scene.add.image(p.x, p.y, TEX.gateTall).setFlipY(i === 1);
       return img.setDepth(DEPTH);
     });
+    this.closedAt = this.halves.map(({ x, y }) => ({ x, y }));
     this.glow = scene.add.image(this.center.x, this.center.y, TEX.killFlash).setDepth(1).setScale(GLOW.scale).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD);
     layer.add([...this.halves, this.glow]);
   }
 
   open(): void {
     this.opened = true;
+    this.slide(this.tileSize);
+  }
+
+  close(): void {
+    this.opened = false;
+    this.slide(0);
+  }
+
+  /** 2枚を、閉じた位置から apart だけ左右(上下)へ離す */
+  private slide(apart: number): void {
     this.halves.forEach((img, i) => {
-      const to = (i === 0 ? -1 : 1) * this.tileSize;
-      this.scene.tweens.add({ targets: img, ...(this.horizontal ? { x: img.x + to } : { y: img.y + to }), duration: EXTRACT.gateSlideMs, ease: 'Quad.easeIn' });
+      const { x, y } = this.closedAt[i];
+      const to = (i === 0 ? -1 : 1) * apart;
+      this.scene.tweens.killTweensOf(img);
+      this.scene.tweens.add({ targets: img, ...(this.horizontal ? { x: x + to } : { y: y + to }), duration: EXTRACT.gateSlideMs, ease: 'Quad.easeIn' });
     });
   }
 
