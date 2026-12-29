@@ -907,6 +907,7 @@ export const SOUND = {
   reloadStart: 0.6,
   reloadEnd: 0.5,
   empty: 0.35,
+  dryFire: 0.6,
   charge: 0.3,
   crateOpen: 0.55,
   pickup: 0.3,

@@ -22,7 +22,7 @@ export interface WeaponStep {
   reloadFinished: boolean;
   /** 1発ずつ込める武器で、1発入った */
   shellLoaded: boolean;
-  /** 弾が1発もない状態で引き金を引いた瞬間 */
+  /** 弾倉が空の状態で引き金を引いた瞬間(リロード中も含む) */
   dryFire: boolean;
 }
 
@@ -78,6 +78,11 @@ export class Weapon {
     this.reserve += rounds;
   }
 
+  /** 次の step を、引き金を引き直したものとして扱う。前のタップの弾を待っている間に、またタップした時に呼ぶ */
+  releaseTrigger(): void {
+    this.triggerHeld = false;
+  }
+
   requestReload(): void {
     this.reloadRequested = true;
   }
@@ -91,7 +96,7 @@ export class Weapon {
     r.chargeStarted = r.reloadStarted = r.reloadFinished = r.shellLoaded = false;
     const pressed = trigger && !this.triggerHeld;
     this.triggerHeld = trigger;
-    r.dryFire = pressed && this.ammo === 0 && this.reserve === 0;
+    r.dryFire = pressed && this.ammo === 0;
 
     // 弾が残っていれば、引き金を引き直した時にリロードをやめて撃てる。
     // 押し続けている間はやめない(撃ちながらリロードボタンを押した時に、込められなくなるため)
@@ -110,7 +115,7 @@ export class Weapon {
         r.shots++;
       }
     } else {
-      if (holding && this.def.chargeMs > 0) {
+      if (holding && this.def.chargeMs > 0 && this.ammo > 0) {
         r.chargeStarted = !this.charging;
         this.chargedMs += dtMs;
       } else if (!trigger) {

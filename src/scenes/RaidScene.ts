@@ -46,6 +46,8 @@ import type { ResultData } from './ResultScene';
 
 /** 1フレームで進める時間の上限。タブ復帰などで一気に進むのを防ぐ */
 const MAX_STEP_MS = 50;
+/** 弾倉が空の時の照準線の色。狙撃の予告線の赤より、少し明るくする */
+const EMPTY_COLOR = 0xff6a55;
 /** 退出ボタンを1回押してから、確定の2回目を待つ時間 */
 const EXIT_CONFIRM_MS = 2000;
 /** 前回の開始位置を覚えておくキー */
@@ -342,12 +344,14 @@ export class RaidScene extends Phaser.Scene {
     const c = this.controls.state;
     if (c.aimTap && this.player.alive && !this.raid.outcome) {
       this.tapFire.start(this.nearestTarget());
+      this.player.weapon.releaseTrigger();
       this.rollTapError();
     }
     if (c.aimRelease && this.player.alive && !this.raid.outcome) {
       // 狙っていた向きへ1発。連射間隔を待っている間に向きが変わらないよう、ここで決める
       this.player.facing = Math.atan2(c.aimY, c.aimX);
       this.tapFire.start(null);
+      this.player.weapon.releaseTrigger();
     }
 
     if (this.hitStopMs > 0) {
@@ -563,9 +567,9 @@ export class RaidScene extends Phaser.Scene {
 
     if (r.chargeStarted) playSfx(this, 'charge', { detune: 0 });
 
-    if (r.dryFire) {
+    if (r.dryFire) playSfx(this, 'dryFire');
+    if (r.dryFire && weapon.reserve === 0) {
       this.tapFire.end();
-      playSfx(this, 'empty');
       this.hud.showBanner('弾切れ 敵か箱から補充', '#ff6a55', 700);
     }
     if (r.reloadStarted) playSfx(this, 'reloadStart');
@@ -796,9 +800,12 @@ export class RaidScene extends Phaser.Scene {
     const { x, y, reach: barrel } = rig.bore(aimAngle);
     const hit = this.map.raycastWall(x, y, Math.cos(aimAngle), Math.sin(aimAngle), CONTROLS.aimLineLength);
 
+    // 弾倉が空の間は撃てないので、赤くして知らせる
+    const color = weapon.ammo === 0 ? EMPTY_COLOR : 0xffffff;
+
     // 反動で広がった拡散の幅。連射で開き、離すと閉じる
     const half = (weapon.spread * Math.PI) / 360;
-    g.lineStyle(1.5, 0xffffff, 0.28);
+    g.lineStyle(1.5, color, 0.28);
     for (const a of [aimAngle - half, aimAngle + half]) {
       const dx = Math.cos(a);
       const dy = Math.sin(a);
@@ -809,8 +816,8 @@ export class RaidScene extends Phaser.Scene {
 
     // 体の上に線が重ならないよう、銃口から描く
     const start = Math.min(barrel, Math.hypot(hit.x - x, hit.y - y));
-    g.lineStyle(2, 0xffffff, 0.9).lineBetween(x + Math.cos(aimAngle) * start, y + Math.sin(aimAngle) * start, hit.x, hit.y);
-    if (hit.hit) g.fillStyle(0xffffff, 0.9).fillCircle(hit.x, hit.y, 3);
+    g.lineStyle(2, color, 0.9).lineBetween(x + Math.cos(aimAngle) * start, y + Math.sin(aimAngle) * start, hit.x, hit.y);
+    if (hit.hit) g.fillStyle(color, 0.9).fillCircle(hit.x, hit.y, 3);
 
     // タップ射撃で狙っている相手
     const target = this.tapFire.target ?? this.holdTarget;

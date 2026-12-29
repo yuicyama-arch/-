@@ -26,6 +26,7 @@ export const SFX = {
   reloadStart: 'sfx_reload_start',
   reloadEnd: 'sfx_reload_end',
   empty: 'sfx_empty',
+  dryFire: 'sfx_dry_fire',
   charge: 'sfx_charge',
   crateOpen: 'sfx_crate_open',
   pickup: 'sfx_pickup',
@@ -238,6 +239,7 @@ const VOICES: Record<Exclude<SfxName, RecordedOnly>, VoiceSpec> = {
     },
   },
   empty: { seconds: 0.06, make: () => click(0, 1500) },
+  dryFire: { seconds: 0.06, make: () => click(0, 1500) },
   // ため: 0.2秒かけて音が上がる
   charge: {
     seconds: 0.2,
