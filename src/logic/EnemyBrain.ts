@@ -16,6 +16,8 @@ export interface PlayerView extends Point {
   reloading: boolean;
   /** 残り HP の割合 0〜1 */
   health: number;
+  /** プレイヤーの画面に映っている範囲(マップ上の座標) */
+  readonly screen: { left: number; top: number; right: number; bottom: number };
   /** 移動の速さ(px/s)。動く先を読むのに使う */
   vx: number;
   vy: number;
@@ -87,6 +89,8 @@ export abstract class EnemyBrain {
   readonly at: Point;
   protected stateMs = 0;
   protected unseenMs = 0;
+  /** 相手の画面に映り続けている時間。映っていなければ 0 */
+  protected shownMs = 0;
   private path: Point[] = [];
   private repathMs = 0;
   private waitMs: number;
@@ -127,6 +131,7 @@ export abstract class EnemyBrain {
     this.at.x = self.x;
     this.at.y = self.y;
 
+    this.shownMs = this.onScreen(self, player) ? this.shownMs + dtMs : 0;
     const visible = this.canSee(self, player);
     if (visible) {
       this.lastKnown.x = player.x;
@@ -194,6 +199,22 @@ export abstract class EnemyBrain {
     if (this.unseenMs >= ENEMY_AI.loseSightMs) this.enter('search');
   }
 
+  private onScreen(self: Point, { screen }: PlayerView): boolean {
+    const m = ENEMY_AI.screenInset;
+    return self.x >= screen.left + m && self.x <= screen.right - m && self.y >= screen.top + m && self.y <= screen.bottom - m;
+  }
+
+  /** 相手から見て angle の方向で、画面に映っていられる一番遠い距離 */
+  protected screenReach(player: PlayerView, angle: number): number {
+    const { screen } = player;
+    const m = ENEMY_AI.screenInset;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const x = cos > 0 ? (screen.right - m - player.x) / cos : cos < 0 ? (screen.left + m - player.x) / cos : Infinity;
+    const y = sin > 0 ? (screen.bottom - m - player.y) / sin : sin < 0 ? (screen.top + m - player.y) / sin : Infinity;
+    return Math.max(ENEMY_AI.screenNear, Math.min(x, y));
+  }
+
   private canSee(self: Point, p: PlayerView): boolean {
     const dist = Math.hypot(p.x - self.x, p.y - self.y);
     if (p.hidden) {
@@ -202,6 +223,7 @@ export abstract class EnemyBrain {
     }
     const engaged = this.state === 'combat' || this.state === 'alert';
     if (dist > (engaged ? this.def.loseRange : this.def.sightRange)) return false;
+    if (!engaged && this.def.fair && this.shownMs === 0) return false;
     if (!engaged && dist > ENEMY_AI.senseRange) {
       const off = Math.abs(wrapAngle(this.angleTo(self, p) - this.facing));
       if (off > (this.def.sightAngle / 2) * DEG) return false;
@@ -360,6 +382,11 @@ class GruntBrain extends EnemyBrain {
     return Math.round(GRUNT.burstCount * this.threat.burst);
   }
 
+  /** 相手の画面に映って少したち、撃ってよい */
+  private get fair(): boolean {
+    return this.shownMs >= ENEMY_AI.screenMs;
+  }
+
   /** 相手を見て撃ち合っている(仲間の知らせで居場所を知っている時も含む) */
   get engaging(): boolean {
     return this.state === 'combat' && this.unseenMs === 0;
@@ -385,9 +412,9 @@ class GruntBrain extends EnemyBrain {
       this.hide(dtMs, self, visible, this.cover);
       return;
     }
-    const flanking = this.stepFlank(dtMs, self, visible);
+    const flanking = this.stepFlank(dtMs, self, visible, player);
     if (!visible) {
-      if (this.blindFire(dtMs, self)) return;
+      if (this.blindFire(dtMs, self, player)) return;
       if (this.sensesChance(player) && this.unseenMs < GRUNT.pressChaseMs) {
         this.moveTo(dtMs, self, this.lastKnown, this.pace(GRUNT.pressSpeed));
         return;
@@ -404,14 +431,14 @@ class GruntBrain extends EnemyBrain {
       this.intent.vx = Math.cos(this.dodgeAngle) * GRUNT.dodgeSpeed;
       this.intent.vy = Math.sin(this.dodgeAngle) * GRUNT.dodgeSpeed;
     } else if (!flanking) {
-      this.strafe(dtMs, dx / dist, dy / dist, dist);
+      this.strafe(dtMs, dx / dist, dy / dist, dist, player);
     }
     this.burstMs -= dtMs;
-    if (this.burstMs <= 0 && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, flanking);
+    if (this.burstMs <= 0 && this.fair && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, flanking);
   }
 
   /** 相手が茂みに逃げ込んだら、しばらくその茂みに撃ち込む。撃ち込んでいる間は true */
-  private blindFire(dtMs: number, self: Point): boolean {
+  private blindFire(dtMs: number, self: Point, player: PlayerView): boolean {
     const { x, y } = this.lastKnown;
     if (!this.threat.skills.hunt || this.unseenMs > GRUNT.blindFireMs) return false;
     if (!this.map.isBushAt(x, y) || !this.map.hasLineOfSight(self.x, self.y, x, y)) return false;
@@ -419,13 +446,13 @@ class GruntBrain extends EnemyBrain {
     const dy = y - self.y;
     const dist = Math.hypot(dx, dy) || 1;
     this.turnTo(Math.atan2(dy, dx), dtMs);
-    this.strafe(dtMs, dx / dist, dy / dist, dist);
+    this.strafe(dtMs, dx / dist, dy / dist, dist, player);
     this.burstMs -= dtMs;
-    if (this.burstMs <= 0 && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, true, GRUNT.blindSpreadMul);
+    if (this.burstMs <= 0 && this.fair && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, true, GRUNT.blindSpreadMul);
     return true;
   }
 
-  private strafe(dtMs: number, nx: number, ny: number, dist: number): void {
+  private strafe(dtMs: number, nx: number, ny: number, dist: number, player: PlayerView): void {
     const { dodge: nimble, spacing } = this.threat.skills;
     this.strafeMs -= dtMs;
     if (this.strafeMs <= 0) {
@@ -433,11 +460,15 @@ class GruntBrain extends EnemyBrain {
       this.strafeMs = this.between(GRUNT.strafeMinMs, GRUNT.strafeMaxMs) * (nimble ? GRUNT.dodgeSwitchMul : 1);
     }
     const [near, far] = spacing ? [GRUNT.spacingMin, GRUNT.spacingMax] : [GRUNT.keepMin, GRUNT.keepMax];
-    const forward = dist > far ? 1 : dist < near ? -1 : 0;
-    const mx = nx * forward - ny * this.strafeDir * GRUNT.strafeWeight;
-    const my = ny * forward + nx * this.strafeDir * GRUNT.strafeWeight;
+    // 画面の外へは下がらず、外にいれば映る所まで出てくる
+    const reach = this.screenReach(player, Math.atan2(-ny, -nx));
+    const outside = this.shownMs === 0;
+    const forward = outside || dist > Math.min(far, reach) ? 1 : dist < Math.min(near, reach - GRUNT.screenSlack) ? -1 : 0;
+    const side = outside ? 0 : this.strafeDir * GRUNT.strafeWeight;
+    const mx = nx * forward - ny * side;
+    const my = ny * forward + nx * side;
     const len = Math.hypot(mx, my);
-    const speed = this.pace(this.def.combatSpeed) * (nimble ? GRUNT.dodgeStrafeMul : 1);
+    const speed = this.pace(outside ? GRUNT.screenSpeed : this.def.combatSpeed * (nimble ? GRUNT.dodgeStrafeMul : 1));
     this.intent.vx = (mx / len) * speed;
     this.intent.vy = (my / len) * speed;
   }
@@ -497,7 +528,7 @@ class GruntBrain extends EnemyBrain {
   }
 
   /** 小隊のうち1体(挟み撃ちを覚えたら2体で両側から)が、仲間と違う方向へ回り込む。回り込みの移動中なら true */
-  private stepFlank(dtMs: number, self: Point, visible: boolean): boolean {
+  private stepFlank(dtMs: number, self: Point, visible: boolean, player: PlayerView): boolean {
     const { brains } = this.squad;
     const { flank, pincer } = this.threat.skills;
     if (!flank || this.flankedMs >= GRUNT.flankMaxMs) return false;
@@ -525,21 +556,22 @@ class GruntBrain extends EnemyBrain {
     this.flankedMs += dtMs;
     if (this.flankMs <= 0) {
       this.flankMs = GRUNT.flankRetargetMs;
-      this.flankGoal = this.pickFlank(self, pincer ? (order === 0 ? 1 : -1) : off >= 0 ? 1 : -1);
+      this.flankGoal = this.pickFlank(self, pincer ? (order === 0 ? 1 : -1) : off >= 0 ? 1 : -1, player);
       this.dropPath();
     }
     return this.flankGoal !== null && this.moveTo(dtMs, self, this.flankGoal, this.pace(GRUNT.flankSpeed), !visible);
   }
 
   /** 相手との距離を保ったまま、周りを side の向きへ少し進んだ場所。相手の目の前を横切らないように円を描く */
-  private pickFlank(self: Point, side: 1 | -1): Point | null {
+  private pickFlank(self: Point, side: 1 | -1, player: PlayerView): Point | null {
     const { x, y } = this.lastKnown;
     const ts = this.map.tileSize;
     const dist = Math.hypot(self.x - x, self.y - y);
     const now = this.angleTo(this.lastKnown, self);
     for (const r of [Math.max(GRUNT.flankNear, Math.min(GRUNT.flankFar, dist)), GRUNT.flankFar, GRUNT.flankNear]) {
       const a = now + side * GRUNT.flankStep * DEG;
-      const p = { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r };
+      const d = Math.min(r, this.screenReach(player, a));
+      const p = { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d };
       if (!this.map.isWall(Math.floor(p.x / ts), Math.floor(p.y / ts))) return p;
     }
     return null;
@@ -601,7 +633,8 @@ class RusherBrain extends EnemyBrain {
       this.weaveMs += dtMs;
       heading += Math.sin((this.weaveMs / RUSHER.weaveMs) * Math.PI * 2) * RUSHER.weaveAngle * DEG;
     }
-    const speed = this.pace(this.def.combatSpeed) * (this.sensesChance(player) ? RUSHER.pressSpeedMul : 1);
+    // 画面の外からいきなり飛び出さないよう、映るまでは全力で走らない
+    const speed = this.shownMs === 0 ? this.pace(this.def.searchSpeed) : this.pace(this.def.combatSpeed) * (this.sensesChance(player) ? RUSHER.pressSpeedMul : 1);
     this.intent.vx = Math.cos(heading) * speed;
     this.intent.vy = Math.sin(heading) * speed;
     if (this.stepDodge(dtMs, self, player, dist, RUSHER.dodgeSpeed)) {
