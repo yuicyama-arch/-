@@ -94,6 +94,8 @@ export abstract class EnemyBrain {
   private path: Point[] = [];
   private repathMs = 0;
   private waitMs: number;
+  /** 新しい持ち場(脱出の扉のそば)へ向かっている */
+  private rallying = false;
   protected strafeDir: 1 | -1 = 1;
   /** 相手の速さを、少し前からならしたもの */
   protected seenVx = 0;
@@ -101,7 +103,7 @@ export abstract class EnemyBrain {
 
   constructor(
     protected readonly def: EnemyDef,
-    protected readonly home: Point,
+    protected home: Point,
     protected readonly map: MapData,
     private readonly nav: NavGrid,
     protected readonly rng: () => number,
@@ -133,6 +135,14 @@ export abstract class EnemyBrain {
     this.lastKnown.y = y;
     if (this.state === 'patrol') this.enter('alert');
     else if (this.state === 'search') this.stateMs = 0;
+  }
+
+  /** 持ち場を post に移し、そこへ向かう。途中で相手を見つければ戦い、銃声を聞けば確かめに行って、その後また向かう */
+  rally(post: Point): void {
+    this.home = post;
+    this.rallying = true;
+    if (this.state === 'search' || (this.state === 'alert' && this.unseenMs > 0)) this.enter('patrol');
+    else if (this.state === 'patrol') this.dropPath();
   }
 
   step(dtMs: number, self: Point, player: PlayerView): EnemyIntent {
@@ -253,6 +263,10 @@ export abstract class EnemyBrain {
   }
 
   private patrol(dtMs: number, self: Point): void {
+    if (this.rallying) {
+      this.rallying = this.moveTo(dtMs, self, this.home, this.pace(this.def.searchSpeed));
+      return;
+    }
     if (this.path.length === 0) {
       this.waitMs -= dtMs;
       if (this.waitMs > 0) return;

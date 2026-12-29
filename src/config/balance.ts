@@ -181,7 +181,7 @@ export const EXTRACT = {
   gateShoveSpeed: 600,
   /** 脱出ゾーンの半径(px) */
   radius: 84,
-  /** 増援は、扉からこの距離(px)までの床に湧く。ただし、自機のすぐそば(waveFromPlayer より近い所)は避ける */
+  /** 増援は、扉からこの距離(px)までの床に湧く。警報で集まる敵の行き先も、この中から選ぶ。ただし、自機のすぐそば(waveFromPlayer より近い所)は避ける */
   waveFromGate: 384,
   waveFromPlayer: 220,
   /** 増援どうしの間隔(px) */
