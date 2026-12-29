@@ -501,10 +501,12 @@ export class RaidScene extends Phaser.Scene {
         spots.push({ ...p, clear, gap });
       }
     }
+    // 同じマスに2体は重ねない
+    const free = (s: { gap: number }) => Number(s.gap >= this.map.tileSize);
     // 経路探索は重いので、最初に見つかった所で止める
     return (
       Phaser.Utils.Array.Shuffle(spots)
-        .sort((a, b) => b.clear - a.clear || b.gap - a.gap)
+        .sort((a, b) => free(b) - free(a) || b.clear - a.clear || b.gap - a.gap)
         .find((s) => this.nav.findPath(s, this.player).length > 0) ?? null
     );
   }
