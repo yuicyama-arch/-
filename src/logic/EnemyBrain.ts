@@ -89,8 +89,8 @@ export abstract class EnemyBrain {
   readonly at: Point;
   protected stateMs = 0;
   protected unseenMs = 0;
-  /** 相手の画面に映り続けている時間。映っていなければ 0 */
-  protected shownMs = 0;
+  /** 相手の画面に映っている */
+  protected shown = false;
   private path: Point[] = [];
   private repathMs = 0;
   private waitMs: number;
@@ -131,7 +131,7 @@ export abstract class EnemyBrain {
     this.at.x = self.x;
     this.at.y = self.y;
 
-    this.shownMs = this.onScreen(self, player) ? this.shownMs + dtMs : 0;
+    this.shown = this.onScreen(self, player);
     const visible = this.canSee(self, player);
     if (visible) {
       this.lastKnown.x = player.x;
@@ -223,7 +223,7 @@ export abstract class EnemyBrain {
     }
     const engaged = this.state === 'combat' || this.state === 'alert';
     if (dist > (engaged ? this.def.loseRange : this.def.sightRange)) return false;
-    if (!engaged && this.def.fair && this.shownMs === 0) return false;
+    if (!engaged && this.def.fair && !this.shown) return false;
     if (!engaged && dist > ENEMY_AI.senseRange) {
       const off = Math.abs(wrapAngle(this.angleTo(self, p) - this.facing));
       if (off > (this.def.sightAngle / 2) * DEG) return false;
@@ -382,11 +382,6 @@ class GruntBrain extends EnemyBrain {
     return Math.round(GRUNT.burstCount * this.threat.burst);
   }
 
-  /** 相手の画面に映って少したち、撃ってよい */
-  private get fair(): boolean {
-    return this.shownMs >= ENEMY_AI.screenMs;
-  }
-
   /** 相手を見て撃ち合っている(仲間の知らせで居場所を知っている時も含む) */
   get engaging(): boolean {
     return this.state === 'combat' && this.unseenMs === 0;
@@ -434,7 +429,7 @@ class GruntBrain extends EnemyBrain {
       this.strafe(dtMs, dx / dist, dy / dist, dist, player);
     }
     this.burstMs -= dtMs;
-    if (this.burstMs <= 0 && this.fair && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, flanking);
+    if (this.burstMs <= 0 && this.shown && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, flanking);
   }
 
   /** 相手が茂みに逃げ込んだら、しばらくその茂みに撃ち込む。撃ち込んでいる間は true */
@@ -448,7 +443,7 @@ class GruntBrain extends EnemyBrain {
     this.turnTo(Math.atan2(dy, dx), dtMs);
     this.strafe(dtMs, dx / dist, dy / dist, dist, player);
     this.burstMs -= dtMs;
-    if (this.burstMs <= 0 && this.fair && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, true, GRUNT.blindSpreadMul);
+    if (this.burstMs <= 0 && this.shown && dist <= GRUNT.range) this.shoot(self, dx, dy, dist, true, GRUNT.blindSpreadMul);
     return true;
   }
 
@@ -462,7 +457,7 @@ class GruntBrain extends EnemyBrain {
     const [near, far] = spacing ? [GRUNT.spacingMin, GRUNT.spacingMax] : [GRUNT.keepMin, GRUNT.keepMax];
     // 画面の外へは下がらず、外にいれば映る所まで出てくる
     const reach = this.screenReach(player, Math.atan2(-ny, -nx));
-    const outside = this.shownMs === 0;
+    const outside = !this.shown;
     const forward = outside || dist > Math.min(far, reach) ? 1 : dist < Math.min(near, reach - GRUNT.screenSlack) ? -1 : 0;
     const side = outside ? 0 : this.strafeDir * GRUNT.strafeWeight;
     const mx = nx * forward - ny * side;
@@ -634,7 +629,7 @@ class RusherBrain extends EnemyBrain {
       heading += Math.sin((this.weaveMs / RUSHER.weaveMs) * Math.PI * 2) * RUSHER.weaveAngle * DEG;
     }
     // 画面の外からいきなり飛び出さないよう、映るまでは全力で走らない
-    const speed = this.shownMs === 0 ? this.pace(this.def.searchSpeed) : this.pace(this.def.combatSpeed) * (this.sensesChance(player) ? RUSHER.pressSpeedMul : 1);
+    const speed = this.shown ? this.pace(this.def.combatSpeed) * (this.sensesChance(player) ? RUSHER.pressSpeedMul : 1) : this.pace(this.def.searchSpeed);
     this.intent.vx = Math.cos(heading) * speed;
     this.intent.vy = Math.sin(heading) * speed;
     if (this.stepDodge(dtMs, self, player, dist, RUSHER.dodgeSpeed)) {

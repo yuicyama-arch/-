@@ -639,10 +639,9 @@ export const ENEMY_AI = {
   senseRange: 90,
   /**
    * 画面に映っている時だけ気づいて撃つ敵(EnemyDef.fair)の決まり。画面の縁から screenInset(px)より内側にいれば、映っているとみなす。
-   * 映ってから screenMs たつまでは撃たない。screenNear(px)までは、映らなくても近づかない
+   * screenNear(px)までは、映らなくても近づかない
    */
   screenInset: 24,
-  screenMs: 400,
   screenNear: 120,
   /** 茂みに隠れた相手に気づく距離(skills.hunt)。探している時と交戦中だけ */
   huntRange: 110,
