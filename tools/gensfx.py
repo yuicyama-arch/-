@@ -222,6 +222,18 @@ def stack(name, seconds, over, *parts):
     save(name, limit(mixed, over), fade=0.05)
 
 
+def strike(name, seconds, over, *parts):
+    """弾が当たる音。録音の当たる瞬間を探して頭をそろえ、重ねる。
+    parts は (録音, 当たる付近の秒, 再生の速さ, 鳴らす秒, 大きさ, 下限のHz, 上限のHz)"""
+    mixed = np.zeros(int(seconds * RATE))
+    for file, near, rate, start, gain, low, high in parts:
+        seg = band(repitch(cut(load(file), near, seconds * rate + 0.01), rate), low=low, high=high)
+        i = int(start * RATE)
+        n = min(len(seg), len(mixed) - i)
+        mixed[i : i + n] += seg[:n] / np.abs(seg).max() * gain
+    save(name, limit(mixed, over), fade=seconds * 0.5)
+
+
 def voices():
     """敵が倒れる時の声。人が演じた短い声を、ほぼそのまま使う"""
     # ラッシャーは鬼なので、低くうなりながら沈んでいく巨人の声。ほかはゴブリンの声で、マークスマンは少し高くする
@@ -241,7 +253,17 @@ def voices():
 
 def handling():
     """銃声と一緒に鳴る音(命中・着弾・操作)と、脱出が決まるまでの音"""
-    clip('hit', [('bfh/bfh1_hit_08.ogg', 0.0, 0.1, 1.0), ('hits/hit14.mp3.flac', 0.135, 0.11, 1.1), ('hits/hit16.mp3.flac', 0.277, 0.11, 1.1)], over=8)
+    # 敵に当たった音: 体を打つ鋭い「バシッ」に、装甲に当たる短い金属音を足す
+    for i, slap in enumerate(('10', '13', '29', '37')):
+        strike(f'hit_{i}', 0.14, 10,
+            (f'towel/wet_towel_on_body-{slap}.flac', 0.05, 1.0, 0.0, 1.0, 180, None),
+            (f'bfh/bfh1_metal_hit_0{6 if i % 2 else 4}.ogg', 0.02, 1.0, 0.003, 0.4, 900, 9000))
+    # 自分が撃たれた音: 敵より低く長い「ドスッ」に、防弾板が受ける音と、装備の揺れる音を足す
+    for i, (slap, plate) in enumerate((('34', 5), ('06', 7), ('26', 3))):
+        strike(f'hurt_{i}', 0.32, 6,
+            (f'towel/wet_towel_on_body-{slap}.flac', 0.02, 0.8, 0.0, 1.0, 120, None),
+            (f'card/impact.{plate}.ogg', {5: 0.65, 7: 0.29, 3: 0.37}[plate], 0.7, 0.0, 0.7, 120, 4000),
+            ('bfh/bfh1_metal_hit_04.ogg', 0.02, 0.8, 0.02, 0.3, 700, 7000))
     clip('wall', [('bfh/bfh1_rock_hit_01.ogg', 0.0, 0.06, 1.0), ('bfh/bfh1_hit_04.ogg', 0.08, 0.08, 1.0), ('bfh/bfh1_hit_09.ogg', 0.03, 0.06, 0.9)], fade=0.015)
     rifle, body, thud = 'reload/ec3.wav', 'bfh/bfh1_metal_hit_05.ogg', 'metal/thud2.wav'
     # 弾倉を抜く「カチャ」
