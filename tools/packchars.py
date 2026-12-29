@@ -71,15 +71,25 @@ def main():
     src = Path(sys.argv[1])
     OUT.mkdir(exist_ok=True)
     data = json.loads((src / 'pose.json').read_text())
-    sheets = {}
+    # 描き直した分だけを差し替える
+    kept = OUT / 'sheet.json'
+    sheets = json.loads(kept.read_text())['sheets'] if kept.exists() else {}
     for folder in sorted(p for p in src.iterdir() if p.is_dir()):
+        # のぞく構え(genchars.py の aim)は「種類_aim」に入る。元の絵とは別の画像にする
+        tail = '_aim' if folder.name.endswith('_aim') else ''
         groups = {}
         for path in sorted(folder.glob('*_[0-9][0-9].png')):
             groups.setdefault(re.sub(r'_\d\d$', '', path.stem), []).append(path)
+        if not groups:
+            continue
         guns = {k: groups.pop(k) for k in list(groups) if k.startswith('gun_')}
         sheets[folder.name] = pack(folder.name, groups)
+        by_gun = {}
         for name, paths in guns.items():
-            sheets[name] = pack(name, {'gun': paths})
+            gun = name.rstrip('12')
+            by_gun.setdefault(gun + tail, {})['gun' + name[len(gun):]] = paths
+        for name, parts in by_gun.items():
+            sheets[name] = pack(name, parts)
         for path in folder.glob('icon_*.png'):
             icon = Image.open(path)
             short = {'smg_hornet': 'smg', 'sg_bulldog': 'sg', 'dmr_heron': 'dmr'}.get(path.stem[5:])

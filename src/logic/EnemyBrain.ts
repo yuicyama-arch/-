@@ -115,6 +115,11 @@ export abstract class EnemyBrain {
     this.waitMs = this.between(0, ENEMY_AI.patrolWaitMaxMs);
   }
 
+  /** 相手を見て撃ち合っている(仲間の知らせで居場所を知っている時も含む) */
+  get engaging(): boolean {
+    return this.state === 'combat' && this.unseenMs === 0;
+  }
+
   /** 仲間の発見や被弾で、相手の居場所を知らされる */
   alertTo(x: number, y: number): void {
     this.lastKnown.x = x;
@@ -388,11 +393,6 @@ class GruntBrain extends EnemyBrain {
 
   private get burstSize(): number {
     return Math.round(GRUNT.burstCount * this.threat.burst);
-  }
-
-  /** 相手を見て撃ち合っている(仲間の知らせで居場所を知っている時も含む) */
-  get engaging(): boolean {
-    return this.state === 'combat' && this.unseenMs === 0;
   }
 
   protected beginCombat(): void {

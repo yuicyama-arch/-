@@ -79,6 +79,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
     } else {
       this.shownFacing = turnToward(this.shownFacing, this.brain.facing, dtMs);
     }
+    this.rig.aim(laser !== null || (this.kind === 'grunt' && this.brain.engaging), dtMs);
     // 撃たれて押された分は、脚の動きに含めない
     this.rig.walk(intent.vx, intent.vy, dtMs);
     this.strike = intent.action === 'swing' || intent.action === 'melee' ? 1 : this.strike * Math.exp((-FEEL.clubDecay * dtMs) / 1000);
@@ -104,7 +105,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite implements BulletTarget 
   /** 物理の移動が反映された後に呼び、体の絵を追従させる */
   syncRig(dtMs: number): void {
     this.rig.avoidWalls(this.shownFacing, dtMs, (a) => this.map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
-    this.rig.pose(this.shownFacing, { windup: this.brain.windup, strike: this.strike });
+    this.rig.pose(this.map, this.shownFacing, { windup: this.brain.windup, strike: this.strike });
     // 重なった時は、画面の下にいる方を手前に見せる
     this.rig.setDepth(RIG.depth + this.y * RIG.depthPerPx);
   }

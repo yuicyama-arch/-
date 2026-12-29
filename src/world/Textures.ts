@@ -60,6 +60,8 @@ export const GUN_TEX: Record<WeaponId, string> = {
 /** キャラと、自機が持つ銃の、全方向の絵をまとめた画像。読めなければ plainTex の図形で表示する */
 export const charTex = (kind: RigKind): string => `chars_${kind}`;
 export const gunTex = (id: WeaponId): string => `chars_gun_${id}`;
+/** 銃を持ち上げて照準器をのぞく構えの絵。構えごとに、部品名の後ろに番号(1 が持ち上げる途中、2 がのぞく構え)が付く */
+export const aimTex = (key: string): string => `${key}_aim`;
 /** 脚の影。どのキャラも同じ形なので、1組を使い回す */
 export const STEPS_TEX = 'chars_steps';
 export const plainTex = (kind: RigKind): string => `plain_${kind}`;
@@ -136,7 +138,7 @@ export function generateTextures(scene: Phaser.Scene): void {
   bakeTexture(g, TEX.shadow, 80, 90);
   g.clear();
   const plain = (kind: RigKind, r: number, fill: number, dark: number) => {
-    const reach = chars.kinds[kind].muzzle[0];
+    const reach = chars.kinds[kind].muzzles[0][0];
     g.fillStyle(0x14171c).fillRect(reach, reach - 2.5, reach, 5);
     g.fillStyle(0x0f1216).fillCircle(reach, reach, r + 1.5);
     g.fillStyle(fill).fillCircle(reach, reach, r);

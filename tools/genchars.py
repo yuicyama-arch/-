@@ -387,9 +387,9 @@ def patch(body, at, radii, az, el, mat, rot=(0, 0, 0), solid=0.5, n=16, split='y
 
 
 # --- 武器。銃身の軸は f の向き。g は (右, 上) の位置 ---
-def rifle(b, m, g, muzzle, style):
+def rifle(b, m, stance, muzzle, style):
     first = len(b.parts)
-    s, u = g
+    ahead, s, u = stance['gun']
     steel, black, wood, glass = m['steel'], m['black'], m['wood'], m['lens']
     P = lambda f, ds, du: (f, s + ds, u + du)
     body = {'smg': m['black'], 'grunt': m['tan']}.get(style, black)
@@ -451,7 +451,8 @@ def rifle(b, m, g, muzzle, style):
         b.ball(P(muzzle - 2, 0, 1.6), (0.6, 0.6, 0.6), m['brass'])
         for k in range(4):
             b.limb(P(13 + k * 1.9, 1.9, 1.2), P(13 + k * 1.9, 1.9, -1.4), 0.75, 0.75, m['shell'])
-    thicken(b.parts[first:], g)
+    thicken(b.parts[first:], (s, u))
+    move(b.parts[first:], Matrix.Translation(V(ahead, 0, 0)))
 
 
 def thicken(parts, g, k=1.3):
@@ -461,6 +462,11 @@ def thicken(parts, g, k=1.3):
     for o in parts:
         o.data.transform(grow @ o.matrix_basis)
         o.matrix_basis = Matrix()
+
+
+def move(parts, by):
+    for o in parts:
+        o.matrix_basis = by @ o.matrix_basis
 
 
 def club(b, m, a, z):
@@ -493,7 +499,27 @@ KINDS = {
     'rusher': dict(main=0xD0611A, dark=0x6E2C08, cloth=0x26221F, boots=0x5A2A10, visor=(1.0, 0.35, 0.02, 1), gun=None, muzzle=40),
     'marksman': dict(main=0x7B3DAE, dark=0x3A1D58, cloth=0x201E2A, boots=0x2C2440, visor=(0.05, 0.75, 1.0, 1), gun='sniper', muzzle=62),
 }
-GUN = (3.2, 52)  # 銃身の軸の (右, 上)
+
+# 銃の構え。0 が下ろした構え、1 が持ち上げる途中、2 が照準器をのぞく構え。src/entities/Rig.ts が、この順に替える。
+# gun は銃身の軸の (前への移動, 右, 上)、right と left は手の位置と、ひじを曲げる向き、
+# head は頭の (前, 右, 上) への移動と、右への傾き(度)、lean は上半身を腰から前へ倒す角度(度)
+STANCES = [
+    dict(gun=(0, 3.2, 52), right=((10.4, 3.6, 46.8), (-0.7, 0.9, -0.8)), left=((28.5, 2.6, 48.8), (0.1, -0.8, -0.9)), head=((0, 0, 0), 0), lean=0),
+    dict(gun=(5, 4.4, 57.5), right=((15.4, 4.8, 52.3), (-0.4, 1, -0.3)), left=((28.6, 3.8, 54.3), (0.1, -0.9, -0.7)), head=((0.6, 1.0, -0.6), 6), lean=6),
+    dict(gun=(9, 5.4, 62.5), right=((19.4, 5.8, 57.3), (-0.2, 1, 0.25)), left=((29.5, 4.8, 59.3), (0.1, -0.9, -0.5)), head=((1.0, 2.6, -1.2), 14), lean=12),
+]
+
+
+def lean(stance):
+    """上半身を、腰を軸に前へ倒す"""
+    waist = Matrix.Translation(V(-0.5, 0, 37))
+    return waist @ Matrix.Rotation(math.radians(stance['lean']), 4, 'Y') @ waist.inverted()
+
+
+def leaned(stance, p):
+    """点 (前, 右, 上) が、上半身を倒した時に来る所"""
+    v = lean(stance) @ V(*p)
+    return (v.x, -v.y, v.z)
 
 
 def materials(kind):
@@ -684,11 +710,15 @@ def skirt(b, m):
 
 
 def hood(b, m):
-    """紫のフードと、背中から広がるマント"""
+    """紫のフード"""
     at = (5.4, 1.4, 69.4)
     patch(b, at, (9.6, 9.0, 9.8), (38, 322), (-52, 90), m['cape'], rot=(0, 10, 0), solid=0.9, n=30)
     patch(b, at, (10.6, 9.4, 10.2), (-48, 48), (34, 88), m['cape'], rot=(0, 10, 0), solid=0.9)
     patch(b, at, (10.9, 9.7, 10.5), (-46, 46), (32, 38), m['dark'], rot=(0, 10, 0), solid=0.6)
+
+
+def mantle(b, m):
+    """背中から広がるマントと、首のまわりの布"""
     rows = []
     for i in range(9):
         t = i / 8
@@ -737,14 +767,14 @@ CLUB = [
     ((22, -1, 44), (0.86, -0.36, -0.30)),
 ]
 CLUB_LENGTH = 46
+SHOULDERS = ((0.5, 12.2, 56.5), (4.5, -11.6, 56.5))  # 銃を持つキャラの右と左の肩
 
 
 def soldier(kind, pose=0):
-    """上半身。銃は別に描く"""
+    """上半身。銃は別に描く。pose は、鬼なら CLUB、ほかは STANCES の番号"""
     m = materials(kind)
     b = Body()
     torso(b, m, kind)
-    gs, gu = GUN
     right, left = (0.3, 12.8, 57.5), (4.3, -12.2, 57.5)
     if kind == 'rusher':
         hand, d = CLUB[pose]
@@ -760,17 +790,26 @@ def soldier(kind, pose=0):
         skirt(b, m)
         oni(b, m)
         return b, m
-    arm(b, m, (0.5, 12.2, 56.5), (10.4, gs + 0.4, gu - 5.2), (-0.7, 0.9, -0.8), True)
-    arm(b, m, (4.5, -11.6, 56.5), (28.5, gs - 0.6, gu - 3.2), (0.1, -0.8, -0.9), False)
+    stance = STANCES[pose]
     pauldron(b, m, right, True)
     pauldron(b, m, left, False)
+    first = len(b.parts)
     helmet(b, m, kind)
     if kind == 'marksman':
         hood(b, m)
+    # 首を軸に、ほおを銃床へ寄せる。上半身を倒しても、顔は前を向いたままにする
+    shift, roll = stance['head']
+    neck = Matrix.Translation(V(4, 0.8, 62))
+    move(b.parts[first:], Matrix.Translation(V(*shift)) @ neck @ Matrix.Rotation(math.radians(-stance['lean']), 4, 'Y') @ Matrix.Rotation(math.radians(roll), 4, 'X') @ neck.inverted())
+    if kind == 'marksman':
+        mantle(b, m)
     else:
         backpack(b, m, m['main'] if kind == 'grunt' else m['pack'], big=1.0 if kind == 'grunt' else 0.85)
     if kind == 'player':
         neckerchief(b, m)
+    move(b.parts, lean(stance))
+    for p, side in zip(SHOULDERS, ('right', 'left')):
+        arm(b, m, leaned(stance, p), *stance[side], side == 'right')
     return b, m
 
 
@@ -878,33 +917,35 @@ def start(samples):
     scene.render.threads = 1
 
 
-def draw_body(out, kind):
-    for pose in range(len(CLUB) if kind == 'rusher' else 1):
+def draw_body(out, kind, poses=None):
+    for pose in poses or range(len(CLUB) if kind == 'rusher' else 1):
         start(40)
         b, m = soldier(kind, pose)
         k = KINDS[kind]
         if k['gun'] and kind != 'player':
-            rifle(b, m, GUN, k['muzzle'], k['gun'])
+            rifle(b, m, STANCES[pose], k['muzzle'], k['gun'])
         size = {'player': 96, 'grunt': 116, 'rusher': 150, 'marksman': 156}[kind]
         snap(out, f'body{pose}', b, 16 if kind == 'rusher' else DIRS['body'], size, (0, 0, 52))
 
 
-def draw_gun(out, kind, only=None):
+def draw_gun(out, kind, pose=0):
     for name, (style, muzzle) in GUNS.items():
         start(40)
-        b, m = soldier(kind)
+        b, m = soldier(kind, pose)
         hold(b.parts)
-        rifle(b, m, GUN, muzzle, style)
-        snap(out, f'gun_{name}', b, DIRS['gun'], 2 * muzzle + 20, (0, 0, 52))
+        rifle(b, m, STANCES[pose], muzzle, style)
+        snap(out, f'gun_{name}{pose or ""}', b, DIRS['gun'], 2 * muzzle + 32, (0, 0, 52))
 
 
-def draw_scarf(out, kind):
+def draw_scarf(out, kind, pose=0):
     for i in range(SCARF_FRAMES):
         start(40)
-        b, m = soldier(kind)
+        b, m = soldier(kind, pose)
+        first = len(b.parts)
         hold(b.parts)
         scarf_tails(b, m, i / SCARF_FRAMES)
-        snap(out, f'scarf{i}', b, DIRS['scarf'], 100, (0, 0, 58))
+        move(b.parts[first:], lean(STANCES[pose]))
+        snap(out, f'scarf{pose or ""}{i}', b, DIRS['scarf'], 100, (0, 0, 58))
 
 
 def draw_legs(out, kind, part):
@@ -933,15 +974,26 @@ def cast(b, reach):
     bpy.context.object.is_shadow_catcher = True
 
 
-def draw_shadow(out, kind):
+def draw_shadow(out, kind, pose=0):
     """上半身と銃の影。脚は別の向きを向いて動くので、draw_steps で別に描く"""
     start(48)
-    b, m = soldier(kind)
+    b, m = soldier(kind, pose)
     k = KINDS[kind]
     if k['gun']:
-        rifle(b, m, GUN, k['muzzle'], k['gun'])
+        rifle(b, m, STANCES[pose], k['muzzle'], k['gun'])
     cast(b, (0, 1, 0, 1))
-    snap(out, 'shadow', b, DIRS['shadow'], 220, (24, -20, 0), px=1)
+    snap(out, f'shadow{pose or ""}', b, DIRS['shadow'], 220, (24, -20, 0), px=1)
+
+
+def draw_aim(out, kind, pose):
+    """銃を持ち上げてのぞく構え(STANCES の 1 以降)。元の絵とは別の画像にまとめるので、フォルダを分ける"""
+    out = out.parent / f'{kind}_aim'
+    out.mkdir(exist_ok=True)
+    draw_body(out, kind, [pose])
+    draw_shadow(out, kind, pose)
+    if kind == 'player':
+        draw_gun(out, kind, pose)
+        draw_scarf(out, kind, pose)
 
 
 def draw_steps(out, kind, part):
@@ -1017,21 +1069,22 @@ def draw_milcrate(out, kind):
 
 def pose_data(kind):
     """弾の当たり判定と銃口の計算に使う、体の各点の (前, 右, 上)"""
-    gs, gu = GUN
+    near = lambda p: [round(float(v), 1) for v in p]
+    bend = lambda s, hand: [near(s), near(elbow(s, hand[0], 13.5, 13, hand[1])), near(hand[0])]
     if kind == 'rusher':
         right, left = (0.5, 12.6, 56.5), (3.5, -12.2, 56.5)
         hand, d = CLUB[0]
         other = tuple(Vector(hand) - Vector(d).normalized() * 6)
-        hints = ((-0.5, 1, -0.6), (0.2, -1, -0.7))
-        tip = [round(v, 1) for v in Vector(hand) + Vector(d).normalized() * (CLUB_LENGTH - 11)]
-    else:
-        right, left = (0.5, 12.2, 56.5), (4.5, -11.6, 56.5)
-        hand, other = (10.4, gs + 0.4, gu - 5.2), (28.5, gs - 0.6, gu - 3.2)
-        hints, tip = ((-0.7, 0.9, -0.8), (0.1, -0.8, -0.9)), None
-    near = lambda p: [round(float(v), 1) for v in p]
-    arms = [[near(s), near(elbow(s, h, 13.5, 13, hint)), near(h)] for s, h, hint in ((right, hand, hints[0]), (left, other, hints[1]))]
-    data = {'arms': arms, 'muzzle': [KINDS[kind]['muzzle'], *GUN]}
-    return {**data, 'tip': tip} if tip else data
+        tip = near(Vector(hand) + Vector(d).normalized() * (CLUB_LENGTH - 11))
+        arms = [bend(right, (hand, (-0.5, 1, -0.6))), bend(left, (other, (0.2, -1, -0.7)))]
+        return {'muzzles': [[KINDS[kind]['muzzle'], *STANCES[0]['gun'][1:]]], 'arms': [arms], 'tip': tip}
+    return {
+        # 構えごとの、銃口、腕、頭と胸の移動
+        'muzzles': [near((KINDS[kind]['muzzle'] + s['gun'][0], *s['gun'][1:])) for s in STANCES],
+        'arms': [[bend(leaned(s, p), s[side]) for p, side in zip(SHOULDERS, ('right', 'left'))] for s in STANCES],
+        'heads': [near(Vector(leaned(s, (6.4, 1.4, 69.5))) - Vector((6.4, 1.4, 69.5)) + Vector(s['head'][0])) for s in STANCES],
+        'chests': [near(Vector(leaned(s, (0, 0, 51))) - Vector((0, 0, 51))) for s in STANCES],
+    }
 
 
 def shared_data():
@@ -1042,17 +1095,19 @@ def shared_data():
     return {'pitch': round(math.degrees(PITCH), 2), 'walk': WALK, 'run': RUN, 'legs': frames, 'kinds': {k: pose_data(k) for k in KINDS}, 'guns': {n: v[1] for n, v in GUNS.items()}}
 
 
-def draw_test(out, kind):
+def draw_test(out, kind, pose=0):
     """出来を見るための、銃と脚もそろえた試し描き"""
-    start(20)
-    b, m = soldier(kind)
+    start(12)
+    b, m = soldier(kind, pose)
     k = KINDS[kind]
     if k['gun']:
-        rifle(b, m, GUN, k['muzzle'], k['gun'])
+        rifle(b, m, STANCES[pose], k['muzzle'], k['gun'])
     legs(b, m, kind)
     if kind == 'player':
+        first = len(b.parts)
         scarf_tails(b, m, 0)
-    snap(out, 'test', b, 4, 110, (4, 0, 40), px=4)
+        move(b.parts[first:], lean(STANCES[pose]))
+    snap(out, f'test{pose}', b, 8, 130, (0, 0, 44), px=3)
 
 
 if __name__ == '__main__':
@@ -1064,5 +1119,7 @@ if __name__ == '__main__':
         name, _, split = part.partition(':')
         if name in ('legs', 'steps'):
             {'legs': draw_legs, 'steps': draw_steps}[name](out, kind, tuple(int(v) for v in split.split('/')) if split else (0, 1))
+        elif name in ('aim', 'test'):
+            {'aim': draw_aim, 'test': draw_test}[name](out, kind, int(split or 0))
         else:
-            {'body': draw_body, 'gun': draw_gun, 'scarf': draw_scarf, 'shadow': draw_shadow, 'icons': draw_icons, 'test': draw_test, 'milcrate': draw_milcrate}[name](out, kind)
+            {'body': draw_body, 'gun': draw_gun, 'scarf': draw_scarf, 'shadow': draw_shadow, 'icons': draw_icons, 'milcrate': draw_milcrate}[name](out, kind)
