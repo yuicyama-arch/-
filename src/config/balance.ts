@@ -589,8 +589,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     hp: 60,
     radius: 16,
     patrolSpeed: 75,
-    combatSpeed: 190,
-    searchSpeed: 145,
+    combatSpeed: 225,
+    searchSpeed: 170,
     turnRate: 720,
     sightRange: 430,
     sightAngle: 130,
@@ -738,10 +738,10 @@ export const RUSHER = {
   weaveUntil: 110,
 
   /** 畳みかける(skills.press): 相手がリロード中か弱っている間の、走る速さの倍率 */
-  pressSpeedMul: 1.25,
+  pressSpeedMul: 1.35,
 
   /** 照準線を避けて跳ぶ速さ(px/s)。走る速さに足す */
-  dodgeSpeed: 240,
+  dodgeSpeed: 280,
 
   /** 先回り(skills.intercept): 相手が動く先を、この時間分まで読む */
   interceptMs: 450,
@@ -827,7 +827,7 @@ export const LEVELS: {
   wave: [
     ['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26],
     // ここから下は、レベル26からの山場で足す分
-    ['grunt', 26], ['rusher', 26], ['grunt', 26], ['rusher', 26], ['grunt', 26], ['rusher', 28], ['grunt', 30],
+    ['grunt', 28], ['grunt', 26], ['rusher', 26], ['grunt', 30], ['rusher', 28], ['grunt', 26], ['rusher', 26], ['rusher', 30], ['grunt', 26], ['rusher', 26],
   ],
   /**
    * from のレベルから、増援を一度に出さず、この割合ずつの組に分ける。最初の組がいちばん多い。
