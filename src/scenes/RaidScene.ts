@@ -97,7 +97,7 @@ export class RaidScene extends Phaser.Scene {
   private bullets!: BulletSystem<Player | Enemy>;
   /** 弾が当たる相手(自機+生きている敵) */
   private targets: (Player | Enemy)[] = [];
-  private readonly playerView: PlayerView = { x: 0, y: 0, hidden: false, vx: 0, vy: 0 };
+  private readonly playerView: PlayerView = { x: 0, y: 0, hidden: false, inBush: false, aim: null, reloading: false, health: 1, vx: 0, vy: 0 };
   private controls!: TouchControls;
   private fx!: CombatFx;
   private hud!: Hud;
@@ -631,7 +631,13 @@ export class RaidScene extends Phaser.Scene {
     view.y = this.player.y;
     view.vx = this.player.body.velocity.x;
     view.vy = this.player.body.velocity.y;
-    view.hidden = !this.player.alive || this.raid.outcome !== null || this.player.concealed;
+    const active = this.player.alive && this.raid.outcome === null;
+    view.inBush = active && this.player.concealed;
+    view.hidden = !active || this.player.concealed;
+    // 敵が見て避けるのは、画面に出ている照準線
+    view.aim = this.time.now <= this.aimLineHideAt ? this.aimAngle : null;
+    view.reloading = this.player.weapon.reloading;
+    view.health = this.player.hp / PLAYER.hp;
 
     for (const e of this.enemies) {
       const intent = e.step(dt, view);
@@ -651,7 +657,7 @@ export class RaidScene extends Phaser.Scene {
           this.fx.slash(e.x, e.y, intent.angle);
           this.playAt('melee', e.x, e.y);
           if (intent.action === 'melee') {
-            this.hurtPlayer(RUSHER.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
+            this.hurtPlayer(RUSHER.damage * this.plan.threat.damage, this.player.x, this.player.y, Math.cos(intent.angle), Math.sin(intent.angle));
           }
           break;
       }
@@ -670,9 +676,9 @@ export class RaidScene extends Phaser.Scene {
       y: from.y,
       dx: Math.cos(angle),
       dy: Math.sin(angle),
-      speed: gun.bulletSpeed,
+      speed: gun.bulletSpeed * this.plan.threat.bulletSpeed,
       radius: BULLET.enemyRadius,
-      damage: gun.damage,
+      damage: gun.damage * this.plan.threat.damage,
       headshots: false,
       range: gun.range,
       pierces: false,

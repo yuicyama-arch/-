@@ -606,6 +606,19 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 export const ENEMY_AI = {
   /** この距離なら背後でも気づく */
   senseRange: 90,
+  /** 茂みに隠れた相手に気づく距離(skills.hunt)。探している時と交戦中だけ */
+  huntRange: 110,
+  /** HP がこの割合より少ない相手を、弱っているとみなす(skills.press) */
+  weakHp: 0.6,
+  /**
+   * 避ける(skills.dodge): 照準線がこの幅(px)より近くを dodgeReactMs 続けて通ると、横へ dodgeMs だけ動く。
+   * 次に避けるまでの間は dodgeRestMs。いつも避けると当てられなくなるので、必ず隙を作る
+   */
+  dodgeWidth: 34,
+  dodgeReactMs: 120,
+  dodgeMs: 240,
+  dodgeSpeed: 280,
+  dodgeRestMs: 500,
   /** 見えなくなってから捜索に移るまで */
   loseSightMs: 500,
   /** 見失った地点を見回す時間と旋回速度(度/s) */
@@ -646,7 +659,10 @@ export const GRUNT = {
   /** 先読み(skills.lead): 弾が届くまでに動く分を、1発ごとにこの割合の間で見越す。1 で、まっすぐ動き続ける相手に当たる */
   leadMin: 0,
   leadMax: 0.8,
-  /** 相手の速さをこの時間でならして読む。細かく左右に避ける相手を先読みしすぎて外すのを防ぐ */
+  /** 連射を散らす(skills.sharp): 最初の1発から最後の1発までの割合。止まっても動き続けても、どれかが当たる */
+  sharpMin: 0.1,
+  sharpMax: 1.1,
+  /** 相手の速さをこの時間でならして読む(先読みする動きのすべて)。細かく左右に避ける相手を先読みしすぎて外すのを防ぐ */
   leadSmoothMs: 250,
 
   /** 回り込み(skills.flank): 相手との距離(px)をこの範囲に保ち、1回にこの角度(度)ずつ周りを進む。速さは px/s */
@@ -664,10 +680,28 @@ export const GRUNT = {
   /** 壁に隠れる(skills.cover): 連射の後に、近くの隠れ場所を探す範囲(タイル)と、移動の速さ(px/s) */
   coverTiles: 2,
   coverSpeed: 165,
-  /** 隠れに行ってから出てくるまで。長いと待たされてテンポが崩れる */
+  /** 隠れに行ってから出てくるまでの上限。次に撃つ時が来れば、それより早く出る。長いと待たされてテンポが崩れる */
   coverMs: 700,
-  /** 壁から出て撃つまでの、最低限の間 */
+  /** 壁から出て撃つまでの、最低限の間(攻撃の間隔の倍率も掛かる) */
   peekMs: 400,
+
+  /** 畳みかける(skills.press): 相手がリロード中か弱っている間は、連射の合間の休みがこの倍率になる */
+  pressPauseMul: 0.3,
+  /** 弱って逃げた相手を追う速さ(px/s)と、見失ってから追い続ける時間。隠れて全回復されるのを防ぐ */
+  pressSpeed: 240,
+  pressChaseMs: 5000,
+
+  /** 間合いを取る(skills.spacing): 保つ距離(px)。遠いほど、相手の狙いのぶれが大きくなる */
+  spacingMin: 290,
+  spacingMax: 375,
+
+  /** 撃ち合いの最中の身のこなし(skills.dodge): 横移動の速さの倍率と、向きを変える間隔の倍率 */
+  dodgeStrafeMul: 1.5,
+  dodgeSwitchMul: 0.45,
+
+  /** 茂みに撃ち込む(skills.hunt): 逃げ込まれてから撃ち続ける時間と、ばらつきの倍率 */
+  blindFireMs: 1800,
+  blindSpreadMul: 2.2,
 } as const;
 
 /** ラッシャー: 突進して殴る */
@@ -688,11 +722,17 @@ export const RUSHER = {
   weaveAngle: 42,
   weaveMs: 800,
   weaveUntil: 110,
+
+  /** 畳みかける(skills.press): 相手がリロード中か弱っている間の、走る速さの倍率 */
+  pressSpeedMul: 1.35,
+
+  /** 先回り(skills.intercept): 相手が動く先を、この時間分まで読む */
+  interceptMs: 450,
 } as const;
 
 /** マークスマン: 予告線を出してから狙撃する */
 export const MARKSMAN = {
-  damage: 30,
+  damage: 75,
   range: 700,
   bulletSpeed: 1500,
   /** 予告線を出してから撃つまで */
@@ -710,6 +750,11 @@ export const MARKSMAN = {
   relocateRadius: 180,
   relocateMin: 70,
   relocateSpeed: 200,
+
+  /** 動く先を狙う(skills.predict): 弾が届くまでに動く分のうち、見越す割合。まっすぐ走り続けると当たり、向きを変えれば避けられる */
+  predict: 0.9,
+  /** 動く先を狙う割合。残りは今いる所を狙う。どちらかは予告線を見ればわかる */
+  predictChance: 0.6,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -718,10 +763,18 @@ export const MARKSMAN = {
 export type SpotArea = 'center' | 'outer' | 'sniper';
 
 /**
- * 敵が覚える動き。lead: 動く先を読んで撃つ / flank: 1体が回り込み、居場所を伝え合う /
- * cover: 撃つ合間に壁へ隠れる / weave: 左右に振れて突進する / relocate: 撃つたびに場所を変える
+ * 敵が覚える動き。
+ * グラント — lead: 動く先を読んで撃つ / flank: 1体が回り込み、居場所を伝え合う / cover: 撃つ合間に壁へ隠れる /
+ *   spacing: 狙われにくい遠めの距離を保つ / sharp: 1回の連射を、今いる所から動く先まで散らす / pincer: 2体で両側から挟む
+ * ラッシャー — weave: 左右に振れて突進する / intercept: 逃げる先へ先回りする
+ * マークスマン — relocate: 撃つたびに場所を変える / predict: 動く先を狙う
+ * グラントとラッシャー — dodge: 照準線を向けられると横へ避ける / press: 相手のリロード中や弱っている時に、畳みかけて追い込む
+ * 全員 — hunt: 茂みに隠れても近ければ気づく(グラントは、逃げ込んだ茂みに撃ち込む)
  */
-export type EnemySkill = 'lead' | 'flank' | 'cover' | 'weave' | 'relocate';
+export type EnemySkill = 'lead' | 'flank' | 'hunt' | 'cover' | 'press' | 'spacing' | 'sharp' | 'weave' | 'dodge' | 'predict' | 'pincer' | 'relocate' | 'intercept';
+
+/** レベルで変わる敵の強さ。balance.ts の値に掛ける倍率 */
+export type ThreatScale = 'reaction' | 'interval' | 'speed' | 'bulletSpeed' | 'damage' | 'spread' | 'aim' | 'burst';
 
 /** 敵1体と、その敵が出始めるレベル。以降のレベルには必ず出る */
 export type EnemyEntry = readonly [kind: EnemyKind, fromLevel: number];
@@ -732,8 +785,8 @@ export const LEVELS: {
   readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
   readonly wave: readonly EnemyEntry[];
   readonly skills: Readonly<Record<EnemySkill, number>>;
-  readonly curve: number;
-  readonly atMax: { readonly reaction: number; readonly interval: number };
+  readonly scaleAt: readonly [easy: number, normal: number, hard: number];
+  readonly scale: Readonly<Record<ThreatScale, readonly [easy: number, normal: number, hard: number]>>;
   readonly scrap: { readonly baseUntil: number; readonly perLevel: number };
   readonly fromOldRuns: readonly { readonly runs: number; readonly level: number }[];
 } = {
@@ -755,18 +808,29 @@ export const LEVELS: {
   /** 脱出を始めた時に1回だけ湧く増援 */
   wave: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26], ['rusher', 30]],
   /** 動きを覚えるレベル。以降のレベルでは必ず使う */
-  skills: { lead: 5, flank: 10, cover: 15, weave: 20, relocate: 25 },
+  skills: { lead: 5, flank: 9, hunt: 13, cover: 15, weave: 17, relocate: 19, dodge: 20, predict: 21, press: 23, pincer: 25, intercept: 26, spacing: 27, sharp: 28 },
   /**
-   * 最高レベルでの倍率。レベル1の 1倍から、レベルごとに変わる。curve が 1 なら均等で、小さいほど早いレベルから効く。
-   * 体力は変えない(武器を強化した分だけ早く倒せるように)。ダメージも変えず、代わりに動きを賢くする(skills)。
-   * 避けるための合図(狙撃の予告線、殴る前の振りかぶり)と弾速も変えない
+   * 敵の強さの倍率を、scaleAt の3つのレベルで決める。間のレベルは、まっすぐつなぐ。
+   * 体力は変えない(武器を強化した分だけ早く倒せるように)。ダメージは最初のレベルだけ下げ、1倍より上げない。
+   * 高いレベルの難しさは、数やダメージではなく動きの賢さ(skills)で出す。
+   * 殴る前の振りかぶりと、狙撃の狙いを固定してから撃つまでの時間は、避けるための合図なので変えない
    */
-  curve: 0.7,
-  atMax: {
+  scaleAt: [1, 16, 30],
+  scale: {
     /** 発見してから交戦に入るまでの時間 */
-    reaction: 0.6,
+    reaction: [2, 0.8, 0.5],
     /** 攻撃と攻撃の間の時間 */
-    interval: 0.5,
+    interval: [1.8, 0.8, 0.6],
+    /** 移動の速さ */
+    speed: [0.4, 1, 1.1],
+    bulletSpeed: [0.6, 1, 1.15],
+    damage: [0.4, 1, 1],
+    /** 弾のばらつき */
+    spread: [1.4, 1, 0.8],
+    /** 狙撃の予告線を出してから撃つまで */
+    aim: [1.25, 1, 0.85],
+    /** グラントが1回に続けて撃つ発数 */
+    burst: [0.67, 1, 1.67],
   },
   /** 箱と敵から出るスクラップの倍率。baseUntil のレベルまでは 1倍で、その先は1レベルごとに perLevel ずつ増える */
   scrap: { baseUntil: 4, perLevel: 0.1 },

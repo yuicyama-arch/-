@@ -1,16 +1,12 @@
-import { LEVELS, type EnemyEntry, type EnemyKind, type EnemySkill, type SpotArea } from '../config/balance';
+import { LEVELS, type EnemyEntry, type EnemyKind, type EnemySkill, type SpotArea, type ThreatScale } from '../config/balance';
 
 export interface Squad {
   area: SpotArea;
   members: readonly EnemyKind[];
 }
 
-/** 敵の手強さ */
-export interface Threat {
-  /** 発見してから交戦に入るまでの時間(balance.ts の値に掛ける倍率) */
-  reaction: number;
-  /** 攻撃と攻撃の間の時間(同じく倍率) */
-  interval: number;
+/** 敵の手強さ。balance.ts の値に掛ける倍率と、覚えている動き */
+export interface Threat extends Readonly<Record<ThreatScale, number>> {
   /** 覚えている動き */
   skills: Readonly<Record<EnemySkill, boolean>>;
 }
@@ -27,20 +23,22 @@ export interface LevelPlan {
 
 export function levelPlan(level: number): LevelPlan {
   const present = (entries: readonly EnemyEntry[]) => entries.filter(([, from]) => level >= from).map(([kind]) => kind);
-  const t = ((level - 1) / (LEVELS.max - 1)) ** LEVELS.curve;
-  const scale = (atMax: number) => 1 + (atMax - 1) * t;
-  const { reaction, interval } = LEVELS.atMax;
-  const knows = (skill: EnemySkill) => level >= LEVELS.skills[skill];
+  const [low, mid, high] = LEVELS.scaleAt;
+  const scale = ([easy, normal, hard]: readonly [number, number, number]) =>
+    level < mid ? easy + ((normal - easy) * (level - low)) / (mid - low) : normal + ((hard - normal) * (level - mid)) / (high - mid);
   return {
     squads: LEVELS.squads.map(({ area, members }) => ({ area, members: present(members) })).filter((s) => s.members.length > 0),
     wave: present(LEVELS.wave),
     threat: {
-      reaction: scale(reaction),
-      interval: scale(interval),
-      skills: { lead: knows('lead'), flank: knows('flank'), cover: knows('cover'), weave: knows('weave'), relocate: knows('relocate') },
+      ...mapValues(LEVELS.scale, scale),
+      skills: mapValues(LEVELS.skills, (from) => level >= from),
     },
     scrap: 1 + LEVELS.scrap.perLevel * Math.max(0, level - LEVELS.scrap.baseUntil),
   };
+}
+
+function mapValues<K extends string, A, B>(from: Readonly<Record<K, A>>, f: (value: A) => B): Record<K, B> {
+  return Object.fromEntries(Object.entries<A>(from).map(([k, v]) => [k, f(v)])) as Record<K, B>;
 }
 
 /** 到達したレベルと、次に出撃するレベル */
