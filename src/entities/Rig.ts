@@ -35,6 +35,7 @@ const { Linear: lerp, DegToRad } = Phaser.Math;
  * 横から見たキャラの絵を、部品ごとに動かして組み立てる。
  * - 腕と銃は肩で回し、銃身を狙う方向へまっすぐ向ける。弾と照準線は、銃身を延ばした線(bore)の上を通す。
  *   体が揺れても腕は揺らさない
+ * - 上半身は、狙う高さに合わせて腰から反らし、かがめる。肩も一緒に動く
  * - 脚は、足の置き場所を先に決めて、膝の曲がりを逆算する
  * - 頭は首で回し、狙う高さへ顔を向ける
  * - 弾の当たり判定(hitShapes)も、絵を置くのと同じ計算で動かす
@@ -69,6 +70,9 @@ export class Rig {
   /** 歩幅の割合。遅いほど小さい */
   private stride = 0;
   private lean = 0;
+  /** 狙う高さに合わせた上半身の曲げ具合。真上で -1、真下で 1 */
+  private bend = 0;
+  private bendGoal = 0;
   private scarfAngle = 0;
   private timeMs = Math.random() * 1000;
   /** 壁に入らないよう、腕と銃をそらしている角度 */
@@ -156,6 +160,7 @@ export class Rig {
       this.stride = lerp(this.stride, lerp(GAIT.walkStride, GAIT.runStride, pace) * lerp(GAIT.verticalStride, 1, Math.abs(along)), ease);
     }
     this.lean = lerp(this.lean, DegToRad(GAIT.lean) * pace * along, ease);
+    this.bend = lerp(this.bend, this.bendGoal, 1 - Math.exp(-dtMs / GAIT.bendMs));
 
     if (this.scarf) {
       // 風と重さの釣り合う向きへなびく。絵は真後ろへなびいた形なので、そこからの角度にする
@@ -172,6 +177,7 @@ export class Rig {
     this.nextShape = 0;
     this.hitReach = 0;
     this.side = this.sideFor(facing);
+    this.bendGoal = Math.sin(facing);
     this.poseBody(facing);
     this.poseArm(facing + this.dodge, kick, swing);
     for (const p of this.parts) p.setAlpha(this.host.alpha);
@@ -231,7 +237,10 @@ export class Rig {
     const tilt = lean * side;
     const c = Math.cos(tilt);
     const s = Math.sin(tilt);
-    const attach = (o: Point): Point => ({ x: o.x * c - o.y * s, y: o.x * s + o.y * c + lift });
+    const attach = (o: Point): Point => {
+      const { x, y } = this.onTorso(o);
+      return { x: x * c - y * s, y: x * s + y * c + lift };
+    };
 
     // 右向きの座標で、at を基点に angle だけ回した部位を、当たり判定に置く
     const hit = (zone: HitZone, at: Point, angle: number, [x0, y0, x1, y1, r]: Bone) => {
@@ -247,12 +256,14 @@ export class Rig {
       );
     };
 
-    put(this.torso, 0, lift, tilt);
-    for (const b of spec.hit.torso) hit('body', { x: 0, y: lift }, tilt, b);
+    const back = tilt + this.bendAngle;
+    const middle = attach({ x: 0, y: 0 });
+    put(this.torso, middle.x, middle.y, back);
+    for (const b of spec.hit.torso) hit('body', middle, back, b);
 
     // 狙いが上なら顔も上へ、下なら下へ
     const pitch = Math.atan2(Math.sin(facing), Math.max(0, Math.cos(facing) * side)) * GAIT.headFollow;
-    const nod = tilt + Phaser.Math.Clamp(pitch, -DegToRad(GAIT.headUp), DegToRad(GAIT.headDown));
+    const nod = back + Phaser.Math.Clamp(pitch - this.bendAngle, -DegToRad(GAIT.headUp), DegToRad(GAIT.headDown));
     const neck = attach(spec.neck);
     put(this.head, neck.x, neck.y, nod);
     for (const { x, y, r } of spec.hit.head) hit('head', neck, nod, [x, y, x, y, r]);
@@ -319,8 +330,9 @@ export class Rig {
     const angle = this.armAngle(facing, side) + (swing + sway) * side;
     // 腕は肩から外れて見えない分だけ下げ、残りの反動は銃だけを滑らせる
     const give = Math.min(kick, GAIT.shoulderGive);
-    const x = host.x + spec.shoulder.x * side * scale - Math.cos(facing) * give;
-    const y = host.y + spec.shoulder.y * scale - Math.sin(facing) * give;
+    const shoulder = this.shoulder;
+    const x = host.x + shoulder.x * side * scale - Math.cos(facing) * give;
+    const y = host.y + shoulder.y * scale - Math.sin(facing) * give;
     this.arm.setPosition(x, y).setRotation(angle).setFlipY(left).setScale(scale);
     const c = Math.cos(angle) * scale;
     const s = Math.sin(angle) * scale;
@@ -353,7 +365,33 @@ export class Rig {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
     const y = p.y * side;
-    return { x: this.spec.shoulder.x * side + p.x * c - y * s, y: this.spec.shoulder.y + p.x * s + y * c };
+    const shoulder = this.shoulder;
+    return { x: shoulder.x * side + p.x * c - y * s, y: shoulder.y + p.x * s + y * c };
+  }
+
+  /** 右向きの座標での、肩の位置 */
+  private get shoulder(): Point {
+    const { x, y } = this.onTorso(this.spec.shoulder);
+    return { x: x + Math.max(0, -this.bend) * GAIT.armForward, y };
+  }
+
+  /** 上半身を曲げている角度(ラジアン)。前へかがむ向きが正 */
+  private get bendAngle(): number {
+    return this.bend * DegToRad(this.bend < 0 ? GAIT.bendUp : GAIT.bendDown);
+  }
+
+  /** 右向きの座標で、胴の上の点 o が、狙う高さに合わせて腰から曲げた時に来る位置 */
+  private onTorso(o: Point): Point {
+    const { hip } = this.spec;
+    const { bend, bendAngle } = this;
+    const c = Math.cos(bendAngle);
+    const s = Math.sin(bendAngle);
+    const dx = o.x - hip.x;
+    const dy = o.y - hip.y;
+    return {
+      x: hip.x + dx * c - dy * s - bend * (bend < 0 ? GAIT.hipForward : GAIT.hipBack),
+      y: hip.y + dx * s + dy * c + Math.abs(bend) * GAIT.crouch,
+    };
   }
 
   /** 銃身の線が、体の中心からどれだけ横にずれているか(進む向きの右が正) */

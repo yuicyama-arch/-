@@ -23,13 +23,13 @@ export interface LevelPlan {
 
 export function levelPlan(level: number): LevelPlan {
   const present = (entries: readonly EnemyEntry[]) => entries.filter(([, from]) => level >= from).map(([kind]) => kind);
-  const { from, shares, more } = LEVELS.waveSplit;
+  const { from, shares } = LEVELS.waveSplit;
   const [low, mid, high] = LEVELS.scaleAt;
   const scale = ([easy, normal, hard]: readonly [number, number, number]) =>
     level < mid ? easy + ((normal - easy) * (level - low)) / (mid - low) : normal + ((hard - normal) * (level - mid)) / (high - mid);
   return {
     squads: LEVELS.squads.map(({ area, members }) => ({ area, members: present(members) })).filter((s) => s.members.length > 0),
-    waves: level >= from ? [...split(present(LEVELS.wave), shares), ...more.map((kinds) => [...kinds])] : [present(LEVELS.wave)],
+    waves: level >= from ? split(present(LEVELS.wave), shares) : [present(LEVELS.wave)],
     threat: {
       ...mapValues(LEVELS.scale, scale),
       skills: mapValues(LEVELS.skills, (from) => level >= from),
