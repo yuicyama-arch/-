@@ -521,8 +521,19 @@ export const GAIT = {
   breathMs: 2400,
   /** 走り始めと止まる時のなめらかさ(小さいほど素早い) */
   easeMs: 70,
-  /** 狙う高さに合わせて頭を傾ける割合と、上・下への限界(度) */
-  headFollow: 0.75,
+  /** 真上を狙う時に背中を反らす角度と、真下を狙う時に前へかがむ角度(度)。腰を軸に、頭と肩も一緒に動く */
+  bendUp: 20,
+  bendDown: 28,
+  /** その時に、腰を前へ出す・後ろへ引く長さと、膝を曲げて腰を落とす長さ(px) */
+  hipForward: 4,
+  hipBack: 3.5,
+  crouch: 2.5,
+  /** 上を狙う時に、銃が顔に重ならないよう腕を前へ出す長さ(px) */
+  armForward: 5,
+  /** 上半身が、腕の動きについてくるなめらかさ(小さいほど素早い) */
+  bendMs: 70,
+  /** 狙う高さに合わせて頭を傾ける割合と、胴に対する上・下への限界(度) */
+  headFollow: 0.85,
   headUp: 48,
   headDown: 38,
   /** 反動で肩が下がる長さの上限(px)。大きいと、腕が胴から外れて見える */
@@ -786,7 +797,7 @@ export const LEVELS: {
   readonly max: number;
   readonly squads: readonly { readonly area: SpotArea; readonly members: readonly EnemyEntry[] }[];
   readonly wave: readonly EnemyEntry[];
-  readonly waveSplit: { readonly from: number; readonly shares: readonly number[]; readonly more: readonly (readonly EnemyKind[])[] };
+  readonly waveSplit: { readonly from: number; readonly shares: readonly number[] };
   readonly skills: Readonly<Record<EnemySkill, number>>;
   readonly scaleAt: readonly [easy: number, normal: number, hard: number];
   readonly scale: Readonly<Record<ThreatScale, readonly [easy: number, normal: number, hard: number]>>;
@@ -809,12 +820,16 @@ export const LEVELS: {
     { area: 'sniper', members: [['marksman', 17]] },
   ],
   /** 脱出を始めた時に湧く増援 */
-  wave: [['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26], ['rusher', 30]],
+  wave: [
+    ['grunt', 1], ['rusher', 1], ['grunt', 1], ['grunt', 2], ['rusher', 7], ['grunt', 13], ['rusher', 19], ['grunt', 26],
+    // ここから下は、レベル26からの山場で足す分
+    ['grunt', 28], ['grunt', 26], ['rusher', 26], ['grunt', 30], ['rusher', 28], ['grunt', 26], ['rusher', 26], ['rusher', 30], ['grunt', 26], ['rusher', 26],
+  ],
   /**
-   * from のレベルから、増援を一度に出さず、この割合ずつの組に分ける。
-   * その後に more の組を足す。間の時間は、どの組も EXTRACT.waveEveryMs
+   * from のレベルから、増援を一度に出さず、この割合ずつの組に分ける。最初の組がいちばん多い。
+   * 組と組の間の時間は EXTRACT.waveEveryMs
    */
-  waveSplit: { from: 26, shares: [0.5, 0.25, 0.25], more: [['grunt', 'rusher'], ['grunt', 'rusher']] },
+  waveSplit: { from: 26, shares: [0.6, 0.1, 0.1, 0.1, 0.1] },
   /** 動きを覚えるレベル。以降のレベルでは必ず使う */
   skills: { lead: 5, flank: 9, hunt: 13, cover: 15, weave: 17, relocate: 19, dodge: 20, predict: 21, press: 23, pincer: 25, intercept: 26, spacing: 27, sharp: 28 },
   /**
