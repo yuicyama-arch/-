@@ -82,14 +82,75 @@ def quilt(boxes, size, block, overlap):
 GRID = np.array([[107.5695138, -23.5287634, 112.9697514], [1.7837886, 91.8658716, 86.5102540], [0.00290317, -0.02173075, 1.0]])
 SLAB = T // 2
 FLAT = cv2.warpPerspective(REF, GRID @ np.array([[1 / SLAB, 0, -1], [0, 1 / SLAB, -1], [0, 0, 1]]), (17 * SLAB, 9 * SLAB), flags=cv2.INTER_AREA | cv2.WARP_INVERSE_MAP)
-# 補正した絵の中での、石畳の左上。小石・薬莢(落ちている物資と紛らわしい)・水たまりが写っている所は使わない
-SLABS = [((c + 1) * SLAB, (r + 1) * SLAB) for c, r in [(0, 0), (0, 1), (0, 2), (0, 3), (4, 6), (5, 6), (6, 6)]]
-SLABS += [(1507, 82), (1506, 280), (1410, 380)]
+# 使う石畳。小石・薬莢(落ちている物資と紛らわしい)・影・炎の照り返しが写っている所は使わない
+SLABS = [(0, 0), (0, 1), (0, 2), (0, 3)]  # 補正した絵の中での (列, 行)
+# 補正がずれる右側と手前は、目地の交わる所を四隅(左上、右上、右下、左下)で指す
+SLABS += [
+    [(1529, 391), (1645, 389), (1652, 500), (1535, 500)],
+    [(1625, 91), (1731, 91), (1741, 188), (1631, 188)], [(1631, 188), (1741, 187), (1749, 283), (1638, 284)],
+    [(1638, 284), (1749, 284), (1760, 391), (1645, 390)], [(470, 612), (590, 612), (580, 731), (457, 731)],
+    [(450, 731), (574, 731), (565, 858), (439, 858)], [(574, 731), (697, 731), (692, 858), (565, 858)],
+    [(697, 731), (812, 731), (808, 858), (692, 858)],
+    [(62, 858), (190, 858), (182, 964), (47, 964)],
+]
+FLOOR = 64  # 床の明るさの平均。敵と弾が見えるように、手本より少し暗くする
+
+
+def cut_slab(spot):
+    if isinstance(spot, list):
+        return warp(REF, spot, SLAB, SLAB).astype(np.float32)
+    x, y = (spot[0] + 1) * SLAB, (spot[1] + 1) * SLAB
+    return FLAT[y : y + SLAB, x : x + SLAB].astype(np.float32)
+
+
+def blob(size, radius, rough=0.16):
+    """ふちの不規則な、まだらの形(0〜1)"""
+    yy, xx = np.mgrid[0:size, 0:size] - size / 2
+    a = np.arctan2(yy, xx)
+    wave = sum(np.sin(a * k + rng.random() * 6.28) * rough / k ** 0.6 for k in (2, 3, 5, 7, 11, 17))
+    return np.clip((radius * (1 + wave) - np.hypot(xx * (0.8 + rng.random() * 0.4), yy)) / 7, 0, 1)
+
+
+def stained(img):
+    """乾ききらない水の染み。暗く沈んで、少し青い"""
+    fog = sum(cv2.GaussianBlur(rng.random((T, T)).astype(np.float32), (0, 0), k) * k for k in (5, 12, 26))
+    fog = (fog - fog.mean()) / fog.std()
+    yy, xx = np.mgrid[0:T, 0:T] / (T - 1) * 2 - 1
+    fog += 1.1 - 3.2 * np.maximum(np.abs(xx), np.abs(yy)) ** 4  # タイルのふちで途切れないように
+    mask = cv2.GaussianBlur(np.clip(fog * 2.2, 0, 1), (0, 0), 1.0)[..., None]
+    return img * (1 - mask * (1 - np.array([0.72, 0.75, 0.80], np.float32)))
+
+
+# 石の目地に生えた草。手本の中での範囲
+WEEDS = [(418, 462, 474, 508)]
+
+
+def weedy(img):
+    """目地に草を生やし、まわりに土をためる"""
+    x0, y0, x1, y1 = WEEDS[rng.integers(len(WEEDS))]
+    f = REF[y0:y1, x0:x1][:, :: 1 if rng.random() < 0.5 else -1]
+    leaf = ((f[..., 1] > f[..., 2] * 1.16) & (f[..., 1] > f[..., 0] * 1.02) & (f[..., 1] > 42)).astype(np.float32)
+    leaf = cv2.GaussianBlur(cv2.morphologyEx(leaf, cv2.MORPH_CLOSE, ellipse(3)), (0, 0), 0.8)[..., None]
+    h, w = leaf.shape[:2]
+    y, x = (T - h) // 2 + rng.integers(-34, 35), SLAB - w // 2 + rng.integers(-6, 7)
+    soil = np.roll(blob(T, 30, 0.3), (y + h // 2 - SLAB, x + w // 2 - SLAB), (0, 1))
+    soil = (cv2.GaussianBlur(soil, (0, 0), 4) * (0.55 + 0.45 * rng.random((T, T))))[..., None] * 0.55
+    out = img * (1 - soil) + np.array([44, 36, 27], np.float32) * soil
+    dark = cv2.GaussianBlur(np.pad(leaf[..., 0], 8), (0, 0), 3)[..., None] * 0.6
+    out[y - 5 : y - 5 + h + 16, x - 4 : x - 4 + w + 16] *= 1 - dark
+    out[y : y + h, x : x + w] = out[y : y + h, x : x + w] * (1 - leaf) + f * 0.9 * leaf
+    return out
 
 
 def floors(count):
-    slabs = [level(FLAT[y : y + SLAB, x : x + SLAB], 60, keep=0.5) for x, y in SLABS]
-    slabs += [np.rot90(v, 2) for v in slabs[4:8]]
+    """石を4枚ずつ組んだ床。はじめは排水口、続いて染みと草が2枚ずつ、残りは石だけ"""
+    slabs = [cut_slab(v) for v in SLABS]
+    # 左上から光が当たって見えるまま枚数を増やすため、縦と横を入れ替える
+    slabs += [v.transpose(1, 0, 2) for v in slabs]
+    mean = np.mean([v.mean() for v in slabs])
+    # 石どうしの明るさの差は残し、全体だけをそろえる。くすんだ黄みは抜いて、手本の青みのある灰色にする
+    slabs = [v * np.array([0.95, 0.995, 1.07], np.float32) for v in slabs]
+    slabs = [np.clip(level(v, FLOOR * (v.mean() / mean) ** 1.25), 0, 255) for v in slabs]
     order = []
     for n in range(count):
         if len(order) < 4:
@@ -97,7 +158,8 @@ def floors(count):
         four = [slabs[order.pop()].copy() for _ in range(4)]
         if n == 0:
             four[3] = grate(four[3])
-        yield np.vstack([np.hstack(four[:2]), np.hstack(four[2:])])
+        img = np.vstack([np.hstack(four[:2]), np.hstack(four[2:])])
+        yield stained(img) if 1 <= n <= 2 else weedy(img) if 3 <= n <= 4 else img
 
 
 def grate(slab):
@@ -130,7 +192,7 @@ def lid_strip(i):
 
 def front_strip(i):
     (a, b), (c, d) = between(i, 1), between(i, 2)
-    return level(warp(REF, [(a, Y1 + 2), (b, Y1 + 2), (d, Y2), (c, Y2)], SPAN, FACE), 47, keep=0.4)
+    return level(warp(REF, [(a, Y1 + 2), (b, Y1 + 2), (d, Y2), (c, Y2)], SPAN, FACE), 54, keep=0.4)
 
 
 # 火花と煙が写っている所は使わない
@@ -375,22 +437,39 @@ def crate(size=46):
     Image.fromarray(np.clip(out[trim:-trim, trim:-trim], 0, 255).astype(np.uint8)).save(SKINS / 'crate.png', optimize=True)
 
 
+def soil(size=290):
+    """茂みの下の土。ふちは石畳の上に不規則に散る"""
+    tex = level(quilt([(470, 500, 560, 600), (1196, 590, 1300, 650)], size, 54, 20), 40)
+    mask = blob(size, size * 0.40, 0.10)
+    grain = cv2.GaussianBlur(rng.random((size, size)).astype(np.float32), (0, 0), 1.6)
+    grain = (grain - grain.min()) / (grain.max() - grain.min())
+    mask = np.clip(cv2.GaussianBlur(mask, (0, 0), 13) * 2.1 - grain * 1.0, 0, 1)
+    return np.dstack([tex, mask * 235])
+
+
+def crisp(img, k=0.55):
+    """縮めて失われた、石や塗装の細かな凹凸を起こす"""
+    out = img.copy()
+    out[..., :3] = img[..., :3] + (img[..., :3] - cv2.GaussianBlur(img[..., :3], (0, 0), 1.3)) * k
+    return out
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     tiles, index = [], {'floor': [], 'wall': {}, 'skirt': {}, 'shadow': {}}
 
     def add(img):
-        tiles.append(img if img.shape[2] == 4 else np.dstack([img, np.full((T, T), 255)]))
+        tiles.append(img if img.shape[2] == 4 else np.dstack([crisp(img), np.full((T, T), 255)]))
         return len(tiles) - 1
 
-    for img in floors(22):
+    for img in floors(34):
         index['floor'].append(add(img))
     for mask, img in walls():
         tile = add(img[:T])
         index['wall'].setdefault(mask, []).append(tile)
         if 'S' not in mask:
             skirt = np.zeros((T, T, 4), np.float32)
-            skirt[:SKIRT, :, :3], skirt[:SKIRT, :, 3] = img[T:], 255
+            skirt[:SKIRT, :, :3], skirt[:SKIRT, :, 3] = crisp(img)[T:], 255
             index['skirt'][tile] = add(skirt)
     for key, img in shadows():
         index['shadow'][key] = add(img)
@@ -399,10 +478,10 @@ def main():
     for i, img in enumerate(tiles):
         y, x = i // COLS * T, i % COLS * T
         sheet[y : y + T, x : x + T] = img
-    Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8)).save(OUT / 'tiles.webp', quality=84, method=6)
+    Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8)).save(OUT / 'tiles.webp', quality=88, method=6)
     print(len(tiles), 'tiles', sheet.shape)
 
-    parts = {'shrub': [plant(b, 34, 13) for b in SHRUBS], 'fern': [plant(b, 27, 7, whole=False) for b in FERNS], 'under': [undergrowth()]}
+    parts = {'shrub': [plant(b, 34, 13) for b in SHRUBS], 'fern': [plant(b, 27, 7, whole=False) for b in FERNS], 'under': [undergrowth()], 'soil': [soil() for _ in range(3)]}
     parts['shade'] = [leaf_shade(parts['shrub'][1])]
     width, x, y, line, spots = 1024, 0, 0, 0, []
     for kind, imgs in parts.items():

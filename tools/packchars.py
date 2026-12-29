@@ -10,33 +10,35 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'src/assets/chars'
 WIDTH = 2048
 GAP = 2
 # 部品ごとの細かさ(1px あたりの画素)。tools/genchars.py の snap に渡す px と合わせる
-DENSITY = {'legs': 2, 'shadow': 1}
+DENSITY = {'legs': 2.5, 'shadow': 1, 'steps': 1}
 
 # 影の色と濃さ。tools/genmaptiles.py の影とそろえる
-SHADE, SHADE_ALPHA = (6, 10, 22), 0.62
+SHADE, SHADE_ALPHA = (6, 10, 22), 0.62  # キャラの影の濃さは、ゲーム側でまとめてかける(RIG.shadowAlpha)
 
 
-def soften(img):
-    """真っ黒な影を、マップの影と同じ色と濃さにする"""
+def soften(img, alpha=SHADE_ALPHA):
+    """真っ黒な影を、マップの影と同じ色と、alpha の濃さにする"""
     a = np.asarray(img).copy()
     dark = a[..., :3].max(axis=2) < 6
     a[dark, :3] = SHADE
-    a[dark, 3] = a[dark, 3] * SHADE_ALPHA
+    a[dark, 3] = a[dark, 3] * alpha
     return Image.fromarray(a)
 
 
 def trim(path):
     """透明な余白を除いた絵と、その中での元の画像の中心の位置"""
     img = Image.open(path).convert('RGBA')
-    if path.stem.startswith('shadow'):
-        img = soften(img)
+    if path.stem.startswith(('shadow', 'steps')):
+        img = soften(img, 1)
+    else:
+        img = img.filter(ImageFilter.UnsharpMask(0.8, 60, 0))
     a = np.asarray(img)[..., 3]
     ys, xs = np.nonzero(a > 6)
     if len(xs) == 0:
@@ -60,7 +62,7 @@ def pack(name, groups):
     sheet = Image.new('RGBA', (WIDTH, y + line))
     for img, x, y in spots:
         sheet.paste(img, (x, y))
-    sheet.save(OUT / f'{name}.webp', quality=80, alpha_quality=90, method=6)
+    sheet.save(OUT / f'{name}.webp', quality=88, alpha_quality=92, method=6)
     print(name, sheet.size, len(items), f'{sheet.width * sheet.height * 4 / 1e6:.1f}MB', f'{(OUT / f"{name}.webp").stat().st_size // 1024}KB')
     return frames
 

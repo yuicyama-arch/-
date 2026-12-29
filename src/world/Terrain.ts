@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import sheet from '../assets/map/sheet.json';
-import { PLANTS } from '../config/balance';
+import { FLOOR_TONE, PLANTS } from '../config/balance';
 import { TEX_SCALE } from '../ui/view';
 import { bakeStamps, hasRaw, layTiles, type Stamp } from './bake';
 import type { MapData, TilePos } from './MapData';
@@ -24,7 +24,9 @@ export function buildTerrain(scene: Phaser.Scene, layer: Phaser.GameObjects.Laye
     return;
   }
   const walls = wallTiles(map);
-  layer.add(layTiles(scene, TEX.mapTiles, floorTiles(map), size));
+  const floor = layTiles(scene, TEX.mapTiles, floorTiles(map), size);
+  floor.forEachTile((tile) => (tile.tint = floorTint(tile.x, tile.y)));
+  layer.add(floor);
   layer.add(layTiles(scene, TEX.mapTiles, walls, size).setDepth(DEPTH.wall));
   layer.add(layTiles(scene, TEX.mapTiles, shadowTiles(map), size).setDepth(DEPTH.shadow));
   if (hasRaw(scene.textures, TEX.mapPlants)) plantBushes(scene, layer, map);
@@ -62,7 +64,34 @@ function wallMask(map: MapData, tx: number, ty: number): string {
 }
 
 function floorTiles(map: MapData): number[][] {
-  return map.tiles.map((row, ty) => row.map((kind, tx) => (kind === 'wall' ? -1 : pick(sheet.floor, noise(tx, ty, 0)))));
+  const { floor } = sheet;
+  const out: number[][] = [];
+  map.tiles.forEach((row, ty) => {
+    const line: number[] = [];
+    row.forEach((kind, tx) => {
+      // 近くに同じタイルがあると、くり返しの模様に見える
+      const near = [line[tx - 1], line[tx - 2], out[ty - 1]?.[tx], out[ty - 1]?.[tx - 1], out[ty - 1]?.[tx + 1]];
+      let i = Math.floor(noise(tx, ty, 0) * floor.length);
+      while (near.includes(floor[i % floor.length])) i += 5;
+      line.push(kind === 'wall' ? -1 : floor[i % floor.length]);
+    });
+    out.push(line);
+  });
+  return out;
+}
+
+/** 床の明るさを、広い範囲でゆるやかに変える。どこも同じ明るさだと、のっぺりして見える */
+function floorTint(tx: number, ty: number): number {
+  const { cell, darkest } = FLOOR_TONE;
+  const [x, y] = [tx / cell, ty / cell];
+  const [x0, y0] = [Math.floor(x), Math.floor(y)];
+  const { Linear, SmoothStep } = Phaser.Math;
+  const at = (dx: number, dy: number) => noise(x0 + dx, y0 + dy, 20);
+  const across = SmoothStep(x - x0, 0, 1);
+  const tone = Linear(Linear(at(0, 0), at(1, 0), across), Linear(at(0, 1), at(1, 1), across), SmoothStep(y - y0, 0, 1));
+  const v = Math.round(255 * Linear(darkest, 1, tone));
+  // 暗い所ほど、少し青く沈ませる
+  return Phaser.Display.Color.GetColor(v, v, Math.min(255, v + Math.round((255 - v) * 0.35)));
 }
 
 /** 壁と、壁の手前の面のうち1つ南の床にはみ出す分 */
@@ -116,9 +145,10 @@ function plantBushes(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, map: 
 function bushStamps(map: MapData, group: readonly TilePos[], x0: number, y0: number): Stamp[] {
   const size = map.tileSize;
   const half = size / 2;
-  const { under, shrub, fern, shade } = sheet.plants;
+  const { under, soil, shrub, fern, shade } = sheet.plants;
   const bushAt = (tx: number, ty: number) => map.tiles[ty]?.[tx] === 'bush';
   const stamp = (from: number[], x: number, y: number, more: Partial<Stamp> = {}): Stamp => ({ from, x, y, scale: 1, angle: 0, flip: false, alpha: 1, ...more });
+  const earth: Stamp[] = [];
   const shades: Stamp[] = [];
   const ground: Stamp[] = [];
   const back: Stamp[] = [];
@@ -129,6 +159,7 @@ function bushStamps(map: MapData, group: readonly TilePos[], x0: number, y0: num
     const rand = (salt: number) => noise(tx, ty, salt);
     const spread = (salt: number) => rand(salt) * 2 - 1;
     shades.push(stamp(shade[0], x + PLANTS.shade[0], y + PLANTS.shade[1]));
+    earth.push(stamp(pick(soil, rand(12)), x, y, { angle: Math.floor(rand(13) * 4) * 90 }));
     ground.push(stamp(under[0], x, y, { angle: Math.floor(rand(1) * 4) * 90 }));
     // 茂みどうしの間は、暗い下草と奥の株で埋めて、床を見せない
     const right = bushAt(tx + 1, ty);
@@ -149,5 +180,5 @@ function bushStamps(map: MapData, group: readonly TilePos[], x0: number, y0: num
   }
   // 斜め上から見ているので、手前の株ほど上に重ねる
   front.sort((a, b) => a.y - b.y);
-  return [...shades, ...ground, ...back, ...front];
+  return [...earth, ...shades, ...ground, ...back, ...front];
 }
