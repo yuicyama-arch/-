@@ -122,6 +122,14 @@ export abstract class EnemyBrain {
     if (this.state === 'patrol' || this.state === 'search') this.enter('alert');
   }
 
+  /** 銃声を聞いた。探している最中なら、立ち止まらずに行き先だけを変える */
+  hear(x: number, y: number): void {
+    this.lastKnown.x = x;
+    this.lastKnown.y = y;
+    if (this.state === 'patrol') this.enter('alert');
+    else if (this.state === 'search') this.stateMs = 0;
+  }
+
   step(dtMs: number, self: Point, player: PlayerView): EnemyIntent {
     const out = this.intent;
     out.vx = out.vy = 0;

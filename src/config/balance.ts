@@ -167,12 +167,10 @@ export const EXTRACT = {
   /** ゾーンを出た時に進み具合が減る速さ(滞在時に対する倍率) */
   decay: 1.5,
   /**
-   * 増援が湧く場所: 自機からの距離(px)の [最小, 最大]。
-   * 突進してくるラッシャーは、迎え撃つ間ができるよう遠くから来させる(見失う距離の 600 は超えない)
+   * 増援が湧く場所: 自機からの距離(px)の [最小, 最大]。スマホの画面の外になる距離にする(目の前に湧くのを防ぐ)。
+   * この中で、ほかの敵からできるだけ離れた所を選び、まわりに散らばらせる
    */
-  waveDist: { grunt: [300, 470], rusher: [480, 590], marksman: [300, 470] },
-  /** 増援どうしの間隔(px) */
-  waveSpacing: 70,
+  waveDist: [480, 700],
   /** 増援を分けて出す時(LEVELS.waveSplit)の、組と組の間の時間。初めてゾーンに入った時から数え、途中で出ても止めない */
   waveEveryMs: 3000,
 } as const;
@@ -255,7 +253,7 @@ export interface WeaponDef {
   spreadRecovery: number;
   /** 装備中の移動速度倍率 */
   moveSpeedMul: number;
-  /** 銃声を聞きつけて敵が集まってくる範囲(px)。0 なら聞かれない */
+  /** 銃声が聞こえる範囲(px)。中にいる敵は、最後に聞こえた所へ向かってくる。大きさの順は実銃の音に合わせる(DMR > AR > SG > SMG) */
   noiseRange: number;
   /** 弾が敵を貫通する(壁では止まる) */
   pierces: boolean;
@@ -296,7 +294,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadPerShot: 0.9,
     spreadRecovery: 18,
     moveSpeedMul: 1.0,
-    noiseRange: 0,
+    noiseRange: 600,
     pierces: false,
     tapError: 15,
     fireOnRelease: false,
@@ -326,7 +324,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadPerShot: 0.8,
     spreadRecovery: 24,
     moveSpeedMul: 1.1,
-    noiseRange: 0,
+    noiseRange: 400,
     pierces: false,
     tapError: 15,
     fireOnRelease: false,
@@ -356,7 +354,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spreadPerShot: 0,
     spreadRecovery: 0,
     moveSpeedMul: 1.0,
-    noiseRange: 0,
+    noiseRange: 500,
     pierces: false,
     tapError: 14,
     fireOnRelease: true,
