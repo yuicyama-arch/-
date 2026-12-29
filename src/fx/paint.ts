@@ -122,17 +122,18 @@ export function paintGate(textures: Phaser.Textures.TextureManager): void {
     seam(c, x, size - 2, thickness, 2);
   });
 
-  // 外の地面を、扉から離れるほど闇に沈める。扉は、Wide では上の端、Tall では左の端にある
+  // 外の地面と、そこを歩く自機を、扉から離れるほど闇に沈める。扉は、Wide では上の端、Tall では左の端にある
   const across = (YARD.side * 2 + 2) * size;
   const deep = YARD.deep * size;
-  const fade = (w: number, h: number, x: number, y: number) => (c: Ctx) => {
+  const [litAcross, litDeep] = YARD.lit;
+  const fade = (w: number, h: number, x: number, y: number, rx: number, ry: number) => (c: Ctx) => {
     c.fillStyle = VOID_COLOR;
     c.fillRect(0, 0, w, h);
     c.globalCompositeOperation = 'destination-out';
-    blob(c, x, y, w - x, h - y, [[0, 'rgba(0,0,0,1)'], [0.3, 'rgba(0,0,0,.95)'], [0.65, 'rgba(0,0,0,.5)'], [1, 'rgba(0,0,0,0)']]);
+    blob(c, x, y, rx, ry, [[0, 'rgba(0,0,0,1)'], [0.2, 'rgba(0,0,0,.95)'], [0.6, 'rgba(0,0,0,.45)'], [1, 'rgba(0,0,0,0)']]);
   };
-  paint(textures, TEX.yardFadeWide, across, deep, fade(across, deep, across / 2, 0));
-  paint(textures, TEX.yardFadeTall, deep, across, fade(deep, across, 0, across / 2));
+  paint(textures, TEX.yardFadeWide, across, deep, fade(across, deep, across / 2, 0, litAcross, litDeep));
+  paint(textures, TEX.yardFadeTall, deep, across, fade(deep, across, 0, across / 2, litDeep, litAcross));
 }
 
 /** 上から下へ暗くなる鉄板。擦り傷と錆を散らす */

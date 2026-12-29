@@ -47,8 +47,11 @@ export const GATE_ART = { size: 64, top: 12, face: 24, height: 70, thickness: 38
 /** マップの外の、何もない所の色 */
 export const VOID_COLOR = '#0b0d10';
 
-/** 扉の外に見せる地面の広さ(マス)。side は扉の左右それぞれ、deep は外への奥行き */
-export const YARD = { side: 3, deep: 4 } as const;
+/**
+ * 扉の外の地面の広さ(マス)。side は扉の左右それぞれ、deep は外への奥行き。
+ * lit は、扉から見て闇に消えるまでの [横, 奥行き](px)。その先も deep までは闇で覆い、歩いて行った自機を隠す
+ */
+export const YARD = { side: 3, deep: 5, lit: [190, 120] } as const;
 
 /** キルの光と輪の画像の一辺(px)。拡大率の計算に使う */
 export const KILL_FX_TEX_SIZE = 128;

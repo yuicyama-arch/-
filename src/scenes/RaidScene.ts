@@ -390,7 +390,7 @@ export class RaidScene extends Phaser.Scene {
     this.resolveHits();
   }
 
-  /** 扉を抜けた後。まっすぐ外へ歩かせ、扉が閉まったら立ち止まらせる */
+  /** 扉を抜けた後。まっすぐ外の闇へ歩かせ、画面は扉を映したままにする */
   private stepLeave(dt: number): void {
     const { player, raid } = this;
     const { x, y } = this.map.gateOut;
@@ -398,6 +398,8 @@ export class RaidScene extends Phaser.Scene {
     const walk: MoveAim = { moveX: x, moveY: y, moveMag: raid.outcome ? 0 : 1, aiming: false, aimX: 0, aimY: 0 };
     player.applyControls(walk, null);
     player.tick(dt);
+    const { center } = this.gate;
+    this.cameras.main.setFollowOffset(player.x - center.x, player.y - center.y);
   }
 
   /** 照準の向きを決める。タップ射撃中なら狙う方向を返す */
@@ -483,6 +485,7 @@ export class RaidScene extends Phaser.Scene {
       this.tapFire.end();
       this.holdTarget = null;
       this.aimLineHideAt = 0;
+      this.hud.hideBanner();
     }
     if (e.gateClosing) {
       this.map.closeGate();

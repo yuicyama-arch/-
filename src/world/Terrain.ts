@@ -6,8 +6,11 @@ import { bakeStamps, hasRaw, layTiles, type Stamp } from './bake';
 import type { MapData, TilePos } from './MapData';
 import { TEX, TILE_INDEX, YARD } from './Textures';
 
-/** 重なりの順。床、草、壁の影、(キャラの影は RIG.shadowDepth)、壁。壁を上にして、影が高い壁の上に乗って見えないようにする */
-const DEPTH = { plant: 0.1, shadow: 0.2, wall: 0.4, yardFade: 0.45 } as const;
+/**
+ * 重なりの順。床、草、壁の影、(キャラの影は RIG.shadowDepth)、壁。壁を上にして、影が高い壁の上に乗って見えないようにする。
+ * 扉の外の闇(yardFade)だけはキャラより上で、外へ歩いて行った自機を隠す
+ */
+const DEPTH = { plant: 0.1, shadow: 0.2, wall: 0.4, yardFade: 8.9 } as const;
 
 /** 茂みの葉先と影がタイルからはみ出してよい幅(px) */
 const PLANT_MARGIN = 44;
