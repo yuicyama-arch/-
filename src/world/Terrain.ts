@@ -1,0 +1,142 @@
+import Phaser from 'phaser';
+import sheet from '../assets/map/sheet.json';
+import { PLANTS } from '../config/balance';
+import { TEX_SCALE } from '../ui/view';
+import { bakeStamps, hasRaw, layTiles, type Stamp } from './bake';
+import type { MapData, TilePos } from './MapData';
+import { TEX, TILE_INDEX } from './Textures';
+
+/** 重なりの順。床と壁の上に草、その上に壁の影 */
+const DEPTH = { plant: 0.1, shadow: 0.2 } as const;
+
+/** 茂みの葉先がタイルからはみ出してよい幅(px) */
+const PLANT_MARGIN = 28;
+
+const WALL_TILES: Record<string, number[]> = sheet.wall;
+const SHADOW_TILES: Record<string, number> = sheet.shadow;
+
+/** 床・壁・茂みを並べる。画像が読めていなければ、図形のタイルで表示する */
+export function buildTerrain(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, map: MapData): void {
+  const size = map.tileSize;
+  if (!scene.textures.exists(TEX.mapTiles)) {
+    layer.add(layTiles(scene, TEX.tiles, plainTiles(map), size));
+    return;
+  }
+  layer.add(layTiles(scene, TEX.mapTiles, groundTiles(map), size));
+  layer.add(layTiles(scene, TEX.mapTiles, shadowTiles(map), size).setDepth(DEPTH.shadow));
+  if (hasRaw(scene.textures, TEX.mapPlants)) plantBushes(scene, layer, map);
+}
+
+function plainTiles(map: MapData): number[][] {
+  return map.tiles.map((row, ty) =>
+    row.map((kind, tx) => {
+      if (kind === 'wall') return TILE_INDEX.wall;
+      if (kind === 'bush') return TILE_INDEX.bush;
+      return (tx + ty) % 2 === 0 ? TILE_INDEX.floorA : TILE_INDEX.floorB;
+    }),
+  );
+}
+
+/** 場所から決まる 0〜1 の数。同じ場所はいつも同じ見た目にする */
+function noise(tx: number, ty: number, salt: number): number {
+  let h = Math.imul(tx + 1, 374761393) ^ Math.imul(ty + 1, 668265263) ^ Math.imul(salt + 1, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
+}
+
+const pick = <T>(list: readonly T[], n: number): T => list[Math.floor(n * list.length)];
+
+/** マップの外は壁とみなさない(外周の壁にも、外側の面を付けるため) */
+const wallAt = (map: MapData, tx: number, ty: number): boolean => map.tiles[ty]?.[tx] === 'wall';
+
+/** まわりの壁とのつながり方。書き方は tools/genmaptiles.py の wall() と同じ */
+function wallMask(map: MapData, tx: number, ty: number): string {
+  const at = (dx: number, dy: number) => wallAt(map, tx + dx, ty + dy);
+  const [n, e, s, w] = [at(0, -1), at(1, 0), at(0, 1), at(-1, 0)];
+  const sides = `${n ? 'N' : ''}${e ? 'E' : ''}${s ? 'S' : ''}${w ? 'W' : ''}`;
+  const corners = [n && e && at(1, -1), s && e && at(1, 1), s && w && at(-1, 1), n && w && at(-1, -1)];
+  return sides + corners.map((on, i) => (on ? i + 1 : '')).join('');
+}
+
+function groundTiles(map: MapData): number[][] {
+  return map.tiles.map((row, ty) =>
+    row.map((kind, tx) => pick(kind === 'wall' ? WALL_TILES[wallMask(map, tx, ty)] : sheet.floor, noise(tx, ty, 0))),
+  );
+}
+
+function shadowTiles(map: MapData): number[][] {
+  return map.tiles.map((row, ty) =>
+    row.map((kind, tx) => {
+      if (kind === 'wall') return -1;
+      const bits = (wallAt(map, tx - 1, ty) ? 1 : 0) + (wallAt(map, tx, ty - 1) ? 2 : 0) + (wallAt(map, tx - 1, ty - 1) ? 4 : 0);
+      return SHADOW_TILES[bits] ?? -1;
+    }),
+  );
+}
+
+/** つながっている茂みを、かたまりに分ける */
+function bushGroups(map: MapData): TilePos[][] {
+  const left = [...map.bushes];
+  const groups: TilePos[][] = [];
+  while (left.length > 0) {
+    const group = left.splice(0, 1);
+    for (const at of group) {
+      for (let i = left.length - 1; i >= 0; i--) {
+        if (Math.abs(left[i].tx - at.tx) <= 1 && Math.abs(left[i].ty - at.ty) <= 1) group.push(...left.splice(i, 1));
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** 茂みを、かたまりごとに1枚の画像にして置く。株を1つずつ置くと、毎フレームの処理が重くなる */
+function plantBushes(scene: Phaser.Scene, layer: Phaser.GameObjects.Layer, map: MapData): void {
+  const size = map.tileSize;
+  bushGroups(map).forEach((group, i) => {
+    const x0 = Math.min(...group.map((t) => t.tx)) * size - PLANT_MARGIN;
+    const y0 = Math.min(...group.map((t) => t.ty)) * size - PLANT_MARGIN;
+    const x1 = (Math.max(...group.map((t) => t.tx)) + 1) * size + PLANT_MARGIN;
+    const y1 = (Math.max(...group.map((t) => t.ty)) + 1) * size + PLANT_MARGIN;
+    const key = `${TEX.mapPlants}_${i}`;
+    // マップは毎回同じなので、2回目からの出撃では作り直さない
+    if (!scene.textures.exists(key)) bakeStamps(scene.textures, TEX.mapPlants, key, x1 - x0, y1 - y0, bushStamps(map, group, x0, y0));
+    layer.add(scene.add.image(x0, y0, key).setOrigin(0).setScale(1 / TEX_SCALE).setDepth(DEPTH.plant));
+  });
+}
+
+/** 茂みのタイルごとに、下草と株を少しずつずらして並べる */
+function bushStamps(map: MapData, group: readonly TilePos[], x0: number, y0: number): Stamp[] {
+  const size = map.tileSize;
+  const half = size / 2;
+  const { under, shrub, fern } = sheet.plants;
+  const bushAt = (tx: number, ty: number) => map.tiles[ty]?.[tx] === 'bush';
+  const stamp = (from: number[], x: number, y: number, more: Partial<Stamp> = {}): Stamp => ({ from, x, y, scale: 1, angle: 0, flip: false, alpha: 1, ...more });
+  const ground: Stamp[] = [];
+  const back: Stamp[] = [];
+  const front: Stamp[] = [];
+  for (const { tx, ty } of group) {
+    const x = tx * size + half - x0;
+    const y = ty * size + half - y0;
+    const rand = (salt: number) => noise(tx, ty, salt);
+    const spread = (salt: number) => rand(salt) * 2 - 1;
+    ground.push(stamp(under[0], x, y, { angle: Math.floor(rand(1) * 4) * 90 }));
+    // 茂みどうしの間は、暗い下草と奥の株で埋めて、床を見せない
+    const right = bushAt(tx + 1, ty);
+    const below = bushAt(tx, ty + 1);
+    if (right) ground.push(stamp(under[0], x + half, y, { scale: 0.9 }));
+    if (below) ground.push(stamp(under[0], x, y + half, { scale: 0.9 }));
+    if (right && below && bushAt(tx + 1, ty + 1)) back.push(stamp(pick(shrub, rand(2)), x + half, y + half, { scale: 0.95, alpha: PLANTS.backAlpha }));
+    // シダは株の角から葉先をのぞかせる
+    const corner = size * 0.36;
+    if (rand(3) < PLANTS.fern) back.push(stamp(pick(fern, rand(4)), x + (rand(5) < 0.5 ? -corner : corner), y + corner, { scale: 0.9 }));
+    front.push(
+      stamp(pick(shrub, rand(6)), x + spread(7) * PLANTS.jitter, y + spread(8) * PLANTS.jitter, {
+        scale: Phaser.Math.Linear(PLANTS.scale[0], PLANTS.scale[1], rand(9)),
+        angle: spread(10) * PLANTS.tiltDeg,
+        flip: rand(11) < 0.5,
+      }),
+    );
+  }
+  return [...ground, ...back, ...front];
+}

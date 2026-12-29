@@ -12,10 +12,18 @@ const SKINS = Object.entries(
   import.meta.glob<string>('../assets/skins/*.png', { eager: true, query: '?url', import: 'default' }),
 ).map(([path, url]) => ({ key: path.replace(/^.*\/|\.png$/g, ''), url }));
 
+/** src/assets/map の画像。キー名は「map_ファイル名」。tools/genmaptiles.py が作る */
+const MAP_IMAGES = Object.entries(
+  import.meta.glob<string>('../assets/map/*.webp', { eager: true, query: '?url', import: 'default' }),
+).map(([path, url]) => ({ key: `map_${path.replace(/^.*\/|\.webp$/g, '')}`, url }));
+
+/** マップの画像の細かさ。画像の 3 画素が、ゲーム内の 1px になる */
+const MAP_PX = 3;
+
 const rawKey = (key: string) => `raw_${key}`;
 
 export function loadSkins(scene: Phaser.Scene): void {
-  for (const { key, url } of SKINS) scene.load.image(rawKey(key), url, { responseType: 'blob', timeout: SOUND.loadTimeoutMs });
+  for (const { key, url } of [...SKINS, ...MAP_IMAGES]) scene.load.image(rawKey(key), url, { responseType: 'blob', timeout: SOUND.loadTimeoutMs });
 }
 
 /**
@@ -75,7 +83,72 @@ export function bakeTiles(g: Phaser.GameObjects.Graphics, key: string, count: nu
   out.refresh();
 }
 
-/** bakeTiles の画像を敷く。row の数字は、左から何枚目のタイルか */
+/** 縦横に並んだタイルの画像を、継ぎ目がにじまない並びにする。画像が読めていなければ何もしない */
+export function bakeTileSheet(textures: Phaser.Textures.TextureManager, key: string, columns: number, size: number): void {
+  if (!textures.exists(rawKey(key))) return;
+  const image = textures.get(rawKey(key)).getSourceImage() as HTMLImageElement;
+  const from = size * MAP_PX;
+  const px = size * TEX_SCALE;
+  const cell = px + TILE_PAD * 2;
+  const rows = Math.round(image.height / from);
+  const out = textures.createCanvas(key, cell * columns, cell * rows);
+  if (!out) return;
+  const ctx = out.getContext();
+  ctx.imageSmoothingQuality = 'high';
+  for (let i = 0; i < columns * rows; i++) {
+    const col = i % columns;
+    const row = Math.floor(i / columns);
+    const x = col * cell;
+    const y = row * cell;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, cell, cell);
+    ctx.clip();
+    // 影のタイルは透けているので、重ねて描かず、はみ出す分を消してから描く
+    ctx.drawImage(image, col * from, row * from, from, from, x, y, cell, cell);
+    ctx.clearRect(x + TILE_PAD, y + TILE_PAD, px, px);
+    ctx.drawImage(image, col * from, row * from, from, from, x + TILE_PAD, y + TILE_PAD, px, px);
+    ctx.restore();
+  }
+  out.refresh();
+  textures.remove(rawKey(key));
+}
+
+export interface Stamp {
+  /** 元の絵の中の範囲 [x, y, 幅, 高さ](画素) */
+  from: number[];
+  /** 置く中心(px) */
+  x: number;
+  y: number;
+  scale: number;
+  /** 度 */
+  angle: number;
+  flip: boolean;
+  alpha: number;
+}
+
+/** 部品の絵をいくつも並べて、w×h(px)の1枚の画像にする。使う時は 1 / TEX_SCALE 倍で置く */
+export function bakeStamps(textures: Phaser.Textures.TextureManager, source: string, key: string, w: number, h: number, stamps: readonly Stamp[]): void {
+  const image = textures.get(rawKey(source)).getSourceImage() as HTMLImageElement;
+  const out = textures.createCanvas(key, w * TEX_SCALE, h * TEX_SCALE);
+  if (!out) return;
+  const ctx = out.getContext();
+  ctx.imageSmoothingQuality = 'high';
+  for (const { from, x, y, scale, angle, flip, alpha } of stamps) {
+    const [sx, sy, sw, sh] = from;
+    ctx.setTransform(TEX_SCALE, 0, 0, TEX_SCALE, x * TEX_SCALE, y * TEX_SCALE);
+    ctx.rotate(Phaser.Math.DegToRad(angle));
+    ctx.scale((flip ? -scale : scale) / MAP_PX, scale / MAP_PX);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(image, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+  }
+  out.refresh();
+}
+
+/** 読み込んだ元の絵があるか */
+export const hasRaw = (textures: Phaser.Textures.TextureManager, key: string): boolean => textures.exists(rawKey(key));
+
+/** bakeTiles か bakeTileSheet の画像を敷く。数字は、左上から何枚目のタイルか(-1 は何も置かない) */
 export function layTiles(scene: Phaser.Scene, key: string, data: number[][], size: number): Phaser.Tilemaps.TilemapLayer {
   const px = size * TEX_SCALE;
   const tilemap = scene.make.tilemap({ data, tileWidth: px, tileHeight: px });
