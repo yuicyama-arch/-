@@ -575,8 +575,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     hp: 40,
     radius: 14,
     patrolSpeed: 60,
-    combatSpeed: 110,
-    searchSpeed: 110,
+    combatSpeed: 95,
+    searchSpeed: 95,
     turnRate: 420,
     sightRange: 430,
     sightAngle: 130,
@@ -630,7 +630,6 @@ export const ENEMY_AI = {
   dodgeWidth: 34,
   dodgeReactMs: 120,
   dodgeMs: 240,
-  dodgeSpeed: 280,
   dodgeRestMs: 500,
   /** 見えなくなってから捜索に移るまで */
   loseSightMs: 500,
@@ -682,7 +681,7 @@ export const GRUNT = {
   flankNear: 280,
   flankFar: 380,
   flankStep: 40,
-  flankSpeed: 215,
+  flankSpeed: 180,
   /** 仲間とこの角度(度)以上離れたら、回り込みを終えて撃ち合う */
   flankDoneAngle: 75,
   /** 目指す場所を選び直す間隔 */
@@ -692,7 +691,7 @@ export const GRUNT = {
 
   /** 壁に隠れる(skills.cover): 連射の後に、近くの隠れ場所を探す範囲(タイル)と、移動の速さ(px/s) */
   coverTiles: 2,
-  coverSpeed: 145,
+  coverSpeed: 125,
   /** 隠れに行ってから出てくるまでの上限。次に撃つ時が来れば、それより早く出る。長いと待たされてテンポが崩れる */
   coverMs: 700,
   /** 壁から出て撃つまでの、最低限の間(攻撃の間隔の倍率も掛かる) */
@@ -701,7 +700,7 @@ export const GRUNT = {
   /** 畳みかける(skills.press): 相手がリロード中か弱っている間は、連射の合間の休みがこの倍率になる */
   pressPauseMul: 0.3,
   /** 弱って逃げた相手を追う速さ(px/s)と、見失ってから追い続ける時間。隠れて全回復されるのを防ぐ */
-  pressSpeed: 210,
+  pressSpeed: 180,
   pressChaseMs: 5000,
 
   /** 間合いを取る(skills.spacing): 保つ距離(px)。遠いほど、相手の狙いのぶれが大きくなる */
@@ -709,8 +708,10 @@ export const GRUNT = {
   spacingMax: 375,
 
   /** 撃ち合いの最中の身のこなし(skills.dodge): 横移動の速さの倍率と、向きを変える間隔の倍率 */
-  dodgeStrafeMul: 1.5,
+  dodgeStrafeMul: 1.35,
   dodgeSwitchMul: 0.45,
+  /** 照準線を避けて跳ぶ速さ(px/s) */
+  dodgeSpeed: 235,
 
   /** 茂みに撃ち込む(skills.hunt): 逃げ込まれてから撃ち続ける時間と、ばらつきの倍率 */
   blindFireMs: 1800,
@@ -738,6 +739,9 @@ export const RUSHER = {
 
   /** 畳みかける(skills.press): 相手がリロード中か弱っている間の、走る速さの倍率 */
   pressSpeedMul: 1.35,
+
+  /** 照準線を避けて跳ぶ速さ(px/s)。走る速さに足す */
+  dodgeSpeed: 280,
 
   /** 先回り(skills.intercept): 相手が動く先を、この時間分まで読む */
   interceptMs: 450,
