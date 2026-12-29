@@ -14,8 +14,8 @@ export interface Threat extends Readonly<Record<ThreatScale, number>> {
 /** 1つのレベルの内容 */
 export interface LevelPlan {
   squads: Squad[];
-  /** 脱出を始めた時に1回だけ湧く増援 */
-  wave: EnemyKind[];
+  /** 脱出を始めた時に湧く増援。先頭の組はすぐに、続きの組は時間をおいて湧く */
+  waves: EnemyKind[][];
   threat: Threat;
   /** 出るスクラップの倍率 */
   scrap: number;
@@ -28,13 +28,20 @@ export function levelPlan(level: number): LevelPlan {
     level < mid ? easy + ((normal - easy) * (level - low)) / (mid - low) : normal + ((hard - normal) * (level - mid)) / (high - mid);
   return {
     squads: LEVELS.squads.map(({ area, members }) => ({ area, members: present(members) })).filter((s) => s.members.length > 0),
-    wave: present(LEVELS.wave),
+    waves: level >= LEVELS.waveSplit.from ? split(present(LEVELS.wave), LEVELS.waveSplit.shares) : [present(LEVELS.wave)],
     threat: {
       ...mapValues(LEVELS.scale, scale),
       skills: mapValues(LEVELS.skills, (from) => level >= from),
     },
     scrap: 1 + LEVELS.scrap.perLevel * Math.max(0, level - LEVELS.scrap.baseUntil),
   };
+}
+
+/** 割合どおりの組に、先頭から分ける。端数は四捨五入し、合計は変えない */
+function split<T>(all: readonly T[], shares: readonly number[]): T[][] {
+  let sum = 0;
+  const ends = shares.map((share) => Math.round(all.length * (sum += share)));
+  return ends.map((end, i) => all.slice(ends[i - 1] ?? 0, end));
 }
 
 function mapValues<K extends string, A, B>(from: Readonly<Record<K, A>>, f: (value: A) => B): Record<K, B> {
