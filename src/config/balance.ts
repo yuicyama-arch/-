@@ -581,6 +581,8 @@ export interface EnemyDef {
   patrolRadius: number;
   /** 被弾時に押される速さ(px/s) */
   hitPush: number;
+  /** 相手の画面に映っている時だけ、気づいて撃つ。見えない所から一方的に撃たれるのを防ぐ */
+  fair: boolean;
 }
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
@@ -597,6 +599,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     reactionMs: 420,
     patrolRadius: 170,
     hitPush: 130,
+    fair: true,
   },
   rusher: {
     hp: 60,
@@ -611,6 +614,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     reactionMs: 500,
     patrolRadius: 170,
     hitPush: 90,
+    fair: true,
   },
   marksman: {
     hp: 30,
@@ -625,6 +629,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     reactionMs: 450,
     patrolRadius: 60,
     hitPush: 150,
+    fair: false,
   },
 };
 
@@ -632,6 +637,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 export const ENEMY_AI = {
   /** この距離なら背後でも気づく */
   senseRange: 90,
+  /**
+   * 画面に映っている時だけ気づいて撃つ敵(EnemyDef.fair)の決まり。画面の縁から screenInset(px)より内側にいれば、映っているとみなす。
+   * screenNear(px)までは、映らなくても近づかない
+   */
+  screenInset: 24,
+  screenNear: 120,
   /** 茂みに隠れた相手に気づく距離(skills.hunt)。探している時と交戦中だけ */
   huntRange: 110,
   /** HP がこの割合より少ない相手を、弱っているとみなす(skills.press) */
@@ -676,6 +687,10 @@ export const GRUNT = {
   /** 交戦時に保つ距離(px) */
   keepMin: 190,
   keepMax: 310,
+  /** 画面の縁の近くで、下がるのをやめる幅(px)。縁で行ったり来たりするのを防ぐ */
+  screenSlack: 50,
+  /** 画面の外にいる時に、映る所まで出てくる速さ(px/s) */
+  screenSpeed: 170,
   /** 横移動の向きを変える間隔と、前後移動に対する強さ */
   strafeMinMs: 700,
   strafeMaxMs: 1500,

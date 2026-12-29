@@ -95,7 +95,9 @@ export class RaidScene extends Phaser.Scene {
   private bullets!: BulletSystem<Player | Enemy>;
   /** 弾が当たる相手(自機+生きている敵) */
   private targets: (Player | Enemy)[] = [];
-  private readonly playerView: PlayerView = { x: 0, y: 0, hidden: false, inBush: false, aim: null, reloading: false, health: 1, vx: 0, vy: 0 };
+  private readonly playerView: PlayerView = {
+    screen: { left: 0, top: 0, right: 0, bottom: 0 }, x: 0, y: 0, hidden: false, inBush: false, aim: null, reloading: false, health: 1, vx: 0, vy: 0,
+  };
   private controls!: TouchControls;
   private fx!: CombatFx;
   private hud!: Hud;
@@ -624,6 +626,8 @@ export class RaidScene extends Phaser.Scene {
     view.aim = this.time.now <= this.aimLineHideAt ? this.aimAngle : null;
     view.reloading = this.player.weapon.reloading;
     view.health = this.player.hp / PLAYER.hp;
+    const { x, y, right, bottom } = this.cameras.main.worldView;
+    Object.assign(view.screen, { left: x, top: y, right, bottom });
 
     for (const e of this.enemies) {
       const intent = e.step(dt, view);
