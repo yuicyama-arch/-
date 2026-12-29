@@ -487,9 +487,13 @@ export const HIT = {
 
 /**
  * 壁に対する体の大きさ(体の中心から、横・上・下へ px)。
- * 下は靴の底まで。上は1マス(64px)の通路を通れるように頭の途中までにし、頭は奥の壁の手前の面に少し重なる
+ * 上は1マス(64px)の通路を通れるように頭の途中までにし、頭は奥の壁の手前の面に少し重なる。
+ * 下は、すねの途中まで。壁の向こう側の足元は壁の上面に隠れて見えないので、その分だけ壁に近づける
  */
-export const WALL_BODY = { half: 16, up: 16, down: 39 } as const;
+export const WALL_BODY = { half: 16, up: 16, down: 21 } as const;
+
+/** 壁の見た目。手前の面が、1つ南のマスの床に重なる長さ(px)。tools/genmaptiles.py の SKIRT と合わせる */
+export const WALL_LOOK = { skirt: 20 } as const;
 
 export type RigKind = 'player' | EnemyKind;
 
@@ -516,6 +520,15 @@ export const GAIT = {
   /** スカーフの絵を替える間隔。止まっている時と走っている時 */
   flutterIdleMs: 190,
   flutterRunMs: 85,
+} as const;
+
+/** 狙う時に、銃を持ち上げて照準器をのぞく動き。弾の出方や精度には影響しない */
+export const AIM_POSE = {
+  /** 持ち上げきるまでと、下ろしきるまでの時間 */
+  raiseMs: 90,
+  lowerMs: 140,
+  /** 狙うのをやめてから、下ろし始めるまで。続けてタップした時に、上げ下げをくり返さないようにする */
+  holdMs: 250,
 } as const;
 
 export interface EnemyDef {
@@ -917,7 +930,7 @@ export const FEEL = {
   /** 自機の銃の跳ねが戻る速さ(1秒で e^-x) */
   gunKickDecay: 22,
   /** 銃口が壁に入る時に、上半身をそらす角度の上限(度)と、そらす動きの速さ(1秒で e^-x) */
-  gunTurnMax: 100,
+  gunTurnMax: 140,
   /** 反対側へそらす方がこの角度(度)より楽な時だけ、反対側へそらす */
   gunTurnBias: 30,
   /** 銃の届く範囲に壁があるかを調べる距離(px)と、壁との間に残す隙間(px) */

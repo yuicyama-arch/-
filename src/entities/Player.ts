@@ -82,6 +82,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   /** 時間経過による回復・反動の戻り・脚の動き */
   tick(dtMs: number): void {
     this.shownFacing = this.aimed ? this.facing : turnToward(this.shownFacing, this.facing, dtMs);
+    this.rig.aim(this.aimed, dtMs);
     this.rig.walk(this.body.velocity.x, this.body.velocity.y, dtMs);
     this.calmMs += dtMs;
     this.revealMs -= dtMs;
@@ -110,7 +111,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite implements BulletTarget
   /** 物理の移動が反映された後に呼び、体の絵と当たり判定を追従させる */
   syncRig(map: MapData, dtMs: number): void {
     this.rig.avoidWalls(this.shownFacing, dtMs, (a) => map.distanceToWall(this.x, this.y, a, FEEL.gunCheck));
-    this.rig.pose(this.shownFacing, { kick: this.kick });
+    this.rig.pose(map, this.shownFacing, { kick: this.kick });
     this.rig.setDepth(RIG.depth + this.y * RIG.depthPerPx);
   }
 
