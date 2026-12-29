@@ -94,9 +94,12 @@ function floorTint(tx: number, ty: number): number {
   return Phaser.Display.Color.GetColor(v, v, Math.min(255, v + Math.round((255 - v) * 0.35)));
 }
 
+/** 模様が2通りの壁は1マスおきに替え、同じ模様が並ばないようにする */
+const wallTile = (tiles: number[], tx: number, ty: number): number => (tiles.length === 2 ? tiles[(tx + ty) % 2] : pick(tiles, noise(tx, ty, 0)));
+
 /** 壁と、壁の手前の面のうち1つ南の床にはみ出す分 */
 function wallTiles(map: MapData): number[][] {
-  const wall = (tx: number, ty: number) => (wallAt(map, tx, ty) ? pick(WALL_TILES[wallMask(map, tx, ty)], noise(tx, ty, 0)) : -1);
+  const wall = (tx: number, ty: number) => (wallAt(map, tx, ty) ? wallTile(WALL_TILES[wallMask(map, tx, ty)], tx, ty) : -1);
   return map.tiles.map((row, ty) => row.map((kind, tx) => (kind === 'wall' ? wall(tx, ty) : (SKIRT_TILES[wall(tx, ty - 1)] ?? -1))));
 }
 

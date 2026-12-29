@@ -93,7 +93,7 @@ SLABS += [
     [(697, 731), (812, 731), (808, 858), (692, 858)],
     [(62, 858), (190, 858), (182, 964), (47, 964)],
 ]
-FLOOR = 64  # 床の明るさの平均。敵と弾が見えるように、手本より少し暗くする
+FLOOR = 70  # 床の明るさの平均。敵と弾が見えるように、手本より少し暗くする
 
 
 def cut_slab(spot):
@@ -323,8 +323,8 @@ def walls():
                 yield mask, wall(mask, lid, front=i)
         else:
             yield mask, wall(mask)
-            # 端と角はよく並ぶので、模様を2通り用意する
-            if len(mask) <= 2:
+            # 端と角、縦に続く太い壁はよく並ぶので、模様を2通り用意する
+            if len(mask) <= 2 or ('N' in mask and 'S' in mask):
                 yield mask, wall(mask, front=3)
 
 

@@ -453,7 +453,7 @@ export const RIG = {
   sun: { x: 0.63, y: 0.53 },
   /** 影の濃さ(tools/genmaptiles.py の壁の影とそろえる)、細かさ(1px あたりの画素)、画面の外へ余分に描く幅(px) */
   shadowAlpha: 0.62,
-  shadowDetail: 2,
+  shadowDetail: 1,
   shadowMargin: 48,
   /** 影の重なり順。床と草の上、壁の下(src/world/Terrain.ts の DEPTH) */
   shadowDepth: 0.3,

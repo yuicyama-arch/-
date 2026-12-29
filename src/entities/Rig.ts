@@ -113,7 +113,7 @@ export class Rig {
       return p;
     };
     const tex = charTex(kind);
-    if (!textures.exists(tex) || (gun && !textures.exists(gunTex(gun)))) {
+    if (!textures.exists(tex) || !textures.exists(STEPS_TEX) || (gun && !textures.exists(gunTex(gun)))) {
       this.body = add(plainTex(kind));
       this.parts = [this.body];
       return;
