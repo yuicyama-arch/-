@@ -80,6 +80,8 @@ def main():
         groups = {}
         for path in sorted(folder.glob('*_[0-9][0-9].png')):
             groups.setdefault(re.sub(r'_\d\d$', '', path.stem), []).append(path)
+        if not groups:
+            continue
         guns = {k: groups.pop(k) for k in list(groups) if k.startswith('gun_')}
         sheets[folder.name] = pack(folder.name, groups)
         by_gun = {}
