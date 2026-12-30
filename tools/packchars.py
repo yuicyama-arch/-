@@ -102,4 +102,5 @@ def main():
     (OUT / 'sheet.json').write_text(text + '\n')
 
 
-main()
+if __name__ == "__main__":
+    main()

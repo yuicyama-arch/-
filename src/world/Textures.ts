@@ -34,6 +34,9 @@ export const TEX = {
   scrap: 'loot_scrap',
   ammo: 'loot_ammo',
   blueprint: 'loot_blueprint',
+  scrapGround: 'loot_scrap_ground',
+  ammoGround: 'loot_ammo_ground',
+  blueprintGround: 'loot_blueprint_ground',
   knob: 'stick_knob',
   base: 'stick_base',
 } as const;
@@ -52,6 +55,9 @@ export const VOID_COLOR = '#0b0d10';
  * lit は、扉から見て闇に消えるまでの [横, 奥行き](px)。その先も deep までは闇で覆い、歩いて行った自機を隠す
  */
 export const YARD = { side: 3, deep: 5, lit: [190, 120] } as const;
+
+/** 物資の絵の一辺(px)。icon はメニューなど、ground は床に落ちている姿(影つき)。tools/genloot.py と合わせる */
+export const LOOT_ART = { icon: 24, ground: 48 } as const;
 
 /** キルの光と輪の画像の一辺(px)。拡大率の計算に使う */
 export const KILL_FX_TEX_SIZE = 128;
@@ -268,24 +274,33 @@ export function generateTextures(scene: Phaser.Scene): void {
   bakeTexture(g, TEX.milcrate, 56, 40);
   g.clear();
 
-  // --- 物資 ---
+  // --- 物資。絵が読めなかった時の代わりの図形 ---
+  const { icon, ground } = LOOT_ART;
+  const loot = (key: string, groundKey: string, draw: (x: number, y: number) => void) => {
+    // アイコンは、リザルト画面で大きく見せるので細かくしておく
+    for (const [tex, size, detail] of [[key, icon, 1.5], [groundKey, ground, 1]] as const) {
+      draw(size / 2 - 10, size / 2 - 10);
+      bakeTexture(g, tex, size, size, detail);
+      g.clear();
+    }
+  };
   // スクラップ(ナット)
-  g.fillStyle(0xf2b532).fillPoints(hexagon(10, 10, 9), true);
-  g.fillStyle(0x7a5510).fillCircle(10, 10, 4);
-  bakeTexture(g, TEX.scrap, 20, 20);
-  g.clear();
-  // 弾薬
-  for (const x of [2, 8, 14]) {
-    g.fillStyle(0xd9a441).fillRect(x, 7, 4, 11);
-    g.fillStyle(0xf4e3b8).fillTriangle(x, 7, x + 4, 7, x + 2, 1);
-  }
-  bakeTexture(g, TEX.ammo, 20, 20);
-  g.clear();
+  loot(TEX.scrap, TEX.scrapGround, (x, y) => {
+    g.fillStyle(0xf2b532).fillPoints(hexagon(x + 10, y + 10, 9), true);
+    g.fillStyle(0x7a5510).fillCircle(x + 10, y + 10, 4);
+  });
+  loot(TEX.ammo, TEX.ammoGround, (x, y) => {
+    for (const dx of [2, 8, 14]) {
+      g.fillStyle(0xd9a441).fillRect(x + dx, y + 7, 4, 11);
+      g.fillStyle(0xf4e3b8).fillTriangle(x + dx, y + 7, x + dx + 4, y + 7, x + dx + 2, y + 1);
+    }
+  });
   // 設計図のかけら
-  g.fillStyle(0x3f8fe0).fillPoints([new Phaser.Geom.Point(2, 2), new Phaser.Geom.Point(18, 2), new Phaser.Geom.Point(18, 13), new Phaser.Geom.Point(12, 18), new Phaser.Geom.Point(2, 18)], true);
-  g.lineStyle(1.5, 0xd6ebff).strokeRect(5, 5, 7, 6).lineBetween(5, 14, 11, 14);
-  bakeTexture(g, TEX.blueprint, 20, 20);
-  g.clear();
+  loot(TEX.blueprint, TEX.blueprintGround, (x, y) => {
+    const at = (px: number, py: number) => new Phaser.Geom.Point(x + px, y + py);
+    g.fillStyle(0x3f8fe0).fillPoints([at(2, 2), at(18, 2), at(18, 13), at(12, 18), at(2, 18)], true);
+    g.lineStyle(1.5, 0xd6ebff).strokeRect(x + 5, y + 5, 7, 6).lineBetween(x + 5, y + 14, x + 11, y + 14);
+  });
 
   // --- スティック ---
   g.fillStyle(0xffffff, 0.08);

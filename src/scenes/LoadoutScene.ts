@@ -131,14 +131,14 @@ export class LoadoutScene extends Phaser.Scene {
     const name = this.text(cx, y - 10, `レベル ${save.stage}`, 16, save.stage === LEVELS.max ? '#ff6a55' : '#e6edf3', true);
     name.setScale(Math.min(1, (labelW - 6) / name.width));
     // 出るスクラップの倍率
-    this.add.image(cx - 16, y + 11, TEX.scrap).setScale(0.7);
+    this.add.image(cx - 18, y + 11, TEX.scrap).setScale(0.7);
     this.text(cx - 6, y + 11, `×${levelPlan(save.stage).scrap.toFixed(1)}`, 12, '#b8c1cc').setOrigin(0, 0.5);
   }
 
   /** 持っている数を、右端を x に揃えて表示する */
   private amount(x: number, y: number, currency: keyof typeof CURRENCY_TEX, value: number): void {
     const label = this.text(x, y, String(value), 17, '#ffffff', true).setOrigin(1, 0.5);
-    this.add.image(x - label.width - 14, y, CURRENCY_TEX[currency]);
+    this.add.image(x - label.width - 18, y, CURRENCY_TEX[currency]);
   }
 
   private card(save: SaveData, id: WeaponId, x: number, cw: number, ch: number, changed: boolean): void {

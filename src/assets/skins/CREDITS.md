@@ -8,5 +8,7 @@
 | gun_smg.png / gun_sg.png / gun_dmr.png | 武器選択の画面のほかの銃 | `tools/genchars.py` の icons |
 | crate.png | 木箱 | `tools/genmaptiles.py` |
 | milcrate.png | 軍用箱 | `tools/genchars.py` の milcrate |
+| loot_scrap.png / loot_ammo.png / loot_blueprint.png | 物資のアイコン(HUD・武器選択・リザルト) | `tools/genloot.py`。模型も材質もこのリポジトリのプログラムで作っていて、外から取ってきた素材は使っていない |
+| loot_*_ground.png | 床に落ちている物資(影つき) | 同じ |
 
 Google の規約に、生成した画像をアプリで配布することを禁じる記述は見つかっていない(2026-12-28 に検索で確認。規約の全文は未読)。アプリとして配布する前に、その時点の規約を読んで確かめる。

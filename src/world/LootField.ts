@@ -28,7 +28,7 @@ export interface LootHandlers {
   onCollect(drop: LootDrop, x: number, y: number): void;
 }
 
-const PICKUP_TEX: Record<LootKind, string> = { scrap: TEX.scrap, ammo: TEX.ammo, blueprint: TEX.blueprint };
+const PICKUP_TEX: Record<LootKind, string> = { scrap: TEX.scrapGround, ammo: TEX.ammoGround, blueprint: TEX.blueprintGround };
 
 /**
  * マップ上の箱と、落ちている物資。
