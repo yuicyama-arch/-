@@ -98,7 +98,7 @@ export const CONTROLS = {
   tapMaxMove: 14,
   /** タップ射撃: 次の弾を撃てるまで待つ上限。過ぎたら取り消す */
   tapFireTimeoutMs: 900,
-  /** 照準線の最大長(px)。壁に当たればそこで止まる */
+  /** 照準線の最大長(px)。射程がこれより短い銃では、射程までにする。壁に当たればそこで止まる */
   aimLineLength: 420,
   /** 右スティックを離した後も照準線を残す時間 */
   aimLineLingerMs: 120,

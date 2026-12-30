@@ -888,7 +888,9 @@ export class RaidScene extends Phaser.Scene {
     const { weapon, rig } = this.player;
     const { aimAngle } = this;
     const { x, y, reach: barrel } = rig.bore(aimAngle);
-    const hit = this.map.raycastWall(x, y, Math.cos(aimAngle), Math.sin(aimAngle), CONTROLS.aimLineLength);
+    // 弾と同じ所から測るので、射程の短い銃では、線の先がちょうど弾の届く所になる
+    const length = Math.min(CONTROLS.aimLineLength, weapon.def.range);
+    const hit = this.map.raycastWall(x, y, Math.cos(aimAngle), Math.sin(aimAngle), length);
 
     // 弾倉が空の間は撃てないので、赤くして知らせる
     const color = weapon.ammo === 0 ? EMPTY_COLOR : 0xffffff;
@@ -899,7 +901,7 @@ export class RaidScene extends Phaser.Scene {
     for (const a of [aimAngle - half, aimAngle + half]) {
       const dx = Math.cos(a);
       const dy = Math.sin(a);
-      const end = this.map.raycastWall(x, y, dx, dy, CONTROLS.aimLineLength);
+      const end = this.map.raycastWall(x, y, dx, dy, length);
       const from = Math.min(barrel, Math.hypot(end.x - x, end.y - y));
       g.lineBetween(x + dx * from, y + dy * from, end.x, end.y);
     }
